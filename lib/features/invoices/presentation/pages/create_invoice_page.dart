@@ -1113,6 +1113,38 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
                 ),
               ],
               if (_step == 1) ...[
+                // Currency & Exchange Rate Card directly inside the Item List
+                Card(
+                  elevation: isDark ? 0 : 0.5,
+                  color: cardBg,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: borderColor),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SectionHeader(
+                          icon: Icons.currency_exchange,
+                          title: isSw
+                              ? 'Sarafu & Kiwango cha Ankara'
+                              : 'Invoice Currency & Rate',
+                        ),
+                        const SizedBox(height: 10),
+                        _buildCurrencyCardContent(
+                          context: context,
+                          isSw: isSw,
+                          textPrimary: textPrimary,
+                          textSecondary: textSecondary,
+                          cardBg: cardBg,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 // 4. Itemised Line Items Section
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1159,6 +1191,58 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
                     onPressed: () => setState(() => _lines.add(_LineInputs())),
                     icon: const Icon(Icons.add),
                     label: Text(loc.invoiceAddLine),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.resolveSurfaceSecondary(context),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        isSw ? 'Jumla ya Bidhaa' : 'Items Subtotal',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: textSecondary,
+                        ),
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            formatMoney(_subtotal, symbol: _currency),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: textPrimary,
+                            ),
+                          ),
+                          if (_currency != _baseCurrency)
+                            Text(
+                              loc.invoiceBaseEquivalent(
+                                formatMoney(
+                                  _subtotal * _exchangeRate,
+                                  symbol: _baseCurrency,
+                                ),
+                              ),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1928,6 +2012,7 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         DropdownButtonFormField<String>(
+          key: ValueKey('currency_$_currency'),
           initialValue: _currency,
           isExpanded: true,
           dropdownColor: cardBg,
