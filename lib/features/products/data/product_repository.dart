@@ -240,8 +240,8 @@ class ProductRepository {
                       description: decoded['description']?.toString(),
                       sku: decoded['sku']?.toString(),
                       barcode: decoded['barcode']?.toString(),
-                      unitOfMeasureId:
-                          decoded['unitOfMeasureId']?.toString() ?? 'default-uom',
+                      unitOfMeasureId: decoded['unitOfMeasureId']?.toString() ??
+                          'default-uom',
                       productType:
                           (decoded['productType'] as num?)?.toInt() ?? 0,
                       status: ProductStatus.active,
@@ -403,9 +403,8 @@ class ProductRepository {
         await _appendProductToCache(localProduct);
       }
 
-      final tenantId = _tenantIdOf != null
-          ? (await _tenantIdOf()) ?? 'unknown'
-          : 'unknown';
+      final tenantId =
+          _tenantIdOf != null ? (await _tenantIdOf()) ?? 'unknown' : 'unknown';
       final branchId =
           _branchIdOf != null ? (await _branchIdOf()) ?? tenantId : tenantId;
       final deviceId = _deviceIdOf != null ? await _deviceIdOf() : '';
@@ -509,9 +508,8 @@ class ProductRepository {
         await _appendProductToCache(updated);
       }
 
-      final tenantId = _tenantIdOf != null
-          ? (await _tenantIdOf()) ?? 'unknown'
-          : 'unknown';
+      final tenantId =
+          _tenantIdOf != null ? (await _tenantIdOf()) ?? 'unknown' : 'unknown';
       final branchId =
           _branchIdOf != null ? (await _branchIdOf()) ?? tenantId : tenantId;
       final deviceId = _deviceIdOf != null ? await _deviceIdOf() : '';
@@ -729,7 +727,8 @@ class ProductRepository {
         if (cached != null) {
           final items = (cached['items'] as List<dynamic>? ?? const [])
               .whereType<Map<dynamic, dynamic>>()
-              .map((raw) => StockBalance.fromJson(Map<String, dynamic>.from(raw)))
+              .map((raw) =>
+                  StockBalance.fromJson(Map<String, dynamic>.from(raw)))
               .toList(growable: false);
           return items;
         }
@@ -767,41 +766,45 @@ class ProductRepository {
     );
   }
 
-  /// The tenant's default price list — created automatically during business
-  /// setup. Selling prices live here, not on products.
-  Future<PriceList?> defaultPriceList() async {
+  /// Returns all tenant price lists, falling back to offline cache if needed.
+  Future<List<PriceList>> priceLists() async {
     try {
       final data = await _listArray('/api/v1/price-lists');
       if (_cache != null) {
         await _cache.save('price_lists', {'items': data});
       }
-      for (final raw in data) {
-        final list = PriceList.fromJson(raw);
-        if (list.isDefault) {
-          return list;
-        }
-      }
-      return null;
+      return data.map((raw) => PriceList.fromJson(raw)).toList(growable: false);
     } on AppException {
       if (_cache != null) {
         final cached = await _cache.load('price_lists');
         if (cached != null) {
-          final items = (cached['items'] as List<dynamic>? ?? const [])
+          return (cached['items'] as List<dynamic>? ?? const [])
               .whereType<Map<dynamic, dynamic>>()
-              .map((raw) => PriceList.fromJson(Map<String, dynamic>.from(raw)));
-          for (final list in items) {
-            if (list.isDefault) return list;
-          }
-          if (items.isNotEmpty) return items.first;
+              .map((raw) => PriceList.fromJson(Map<String, dynamic>.from(raw)))
+              .toList(growable: false);
         }
       }
-      return const PriceList(
-        id: 'default-price-list',
-        name: 'Retail',
-        currency: 'TZS',
-        isDefault: true,
-      );
+      return const [
+        PriceList(
+          id: 'default-price-list',
+          name: 'Retail',
+          currency: 'TZS',
+          isDefault: true,
+        ),
+      ];
     }
+  }
+
+  /// The tenant's default price list — created automatically during business
+  /// setup. Selling prices live here, not on products.
+  Future<PriceList?> defaultPriceList() async {
+    final lists = await priceLists();
+    for (final list in lists) {
+      if (list.isDefault) {
+        return list;
+      }
+    }
+    return lists.isNotEmpty ? lists.first : null;
   }
 
   Future<List<ProductPrice>> prices(String priceListId) async {
@@ -843,8 +846,8 @@ class ProductRepository {
           .toList();
       final mine = ProductPrice(
         id: existing
-            .where(
-                (row) => row.productId == productId && row.priceType == priceType)
+            .where((row) =>
+                row.productId == productId && row.priceType == priceType)
             .map((row) => row.id)
             .firstOrNull,
         productId: productId,
@@ -877,9 +880,8 @@ class ProductRepository {
     } on AppException {
       if (remoteOnly) rethrow;
 
-      final tenantId = _tenantIdOf != null
-          ? (await _tenantIdOf()) ?? 'unknown'
-          : 'unknown';
+      final tenantId =
+          _tenantIdOf != null ? (await _tenantIdOf()) ?? 'unknown' : 'unknown';
       final branchId =
           _branchIdOf != null ? (await _branchIdOf()) ?? tenantId : tenantId;
       final deviceId = _deviceIdOf != null ? await _deviceIdOf() : '';

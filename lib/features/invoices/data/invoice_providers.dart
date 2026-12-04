@@ -1,16 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/core_providers.dart'
-    show
-        deviceIdentityProvider,
-        localDatabaseProvider,
-        offlineCacheDaoProvider;
+    show deviceIdentityProvider, localDatabaseProvider, offlineCacheDaoProvider;
 import '../../../core/storage/sync_queue_dao.dart';
 import '../../authentication/data/auth_providers.dart';
 import '../../sales/data/sales_providers.dart'
     show posBranchIdProvider, sessionContextProvider;
 import 'delivery_note_repository.dart';
 import 'document_template_repository.dart';
+import 'exchange_rate_service.dart';
 import 'invoice_repository.dart';
 
 final syncQueueDaoProvider = Provider<SyncQueueDao>(
@@ -53,6 +51,13 @@ final deliveryNoteRepositoryProvider = Provider<DeliveryNoteRepository>(
 
 final documentTemplateRepositoryProvider = Provider<DocumentTemplateRepository>(
   (ref) => DocumentTemplateRepository(
+    apiClient: ref.watch(apiClientProvider),
+    cache: ref.watch(offlineCacheDaoProvider),
+  ),
+);
+
+final exchangeRateServiceProvider = Provider<ExchangeRateService>(
+  (ref) => ExchangeRateService(
     apiClient: ref.watch(apiClientProvider),
     cache: ref.watch(offlineCacheDaoProvider),
   ),

@@ -1232,5 +1232,26 @@
   "invoicePrefixSubtitle": "Badilisha herufi zinazotangulia namba ya ankara (mf. INV-2026-0001)",
   "invoicePrefixStandard": "Kawaida (INV)",
   "invoicePrefixCustomer": "Ankara ya Mteja (CINV)",
-  "invoicePrefixCustom": "Herufi Maalum"
+  "invoicePrefixCustom": "Herufi Maalum",
+  "invoiceCurrency": "Sarafu",
+  "invoiceExchangeRate": "Kiwango cha kubadili",
+  "invoiceRateHelper": "1 {invoiceCurrency} = ? {baseCurrency}",
+  "@invoiceRateHelper": {
+    "placeholders": {
+      "invoiceCurrency": { "type": "String" },
+      "baseCurrency": { "type": "String" }
+    }
+  },
+  "invoiceConvertedFromBase": "Msingi: {baseAmount}",
+  "@invoiceConvertedFromBase": {
+    "placeholders": {
+      "baseAmount": { "type": "String" }
+    }
+  },
+  "invoiceBaseEquivalent": "≈ {baseAmount}",
+  "@invoiceBaseEquivalent": {
+    "placeholders": {
+      "baseAmount": { "type": "String" }
+    }
+  }
 }

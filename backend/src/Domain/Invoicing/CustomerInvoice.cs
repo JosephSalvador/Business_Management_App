@@ -27,6 +27,8 @@ public sealed class CustomerInvoice : AggregateRoot
         string? customerAddress,
         string? customerTin,
         string currency,
+        decimal exchangeRate,
+        string baseCurrency,
         DateTime issueDate,
         DateTime? dueDate,
         decimal discountAmount,
@@ -50,6 +52,8 @@ public sealed class CustomerInvoice : AggregateRoot
         CustomerAddress = customerAddress;
         CustomerTin = customerTin;
         Currency = currency;
+        ExchangeRate = exchangeRate;
+        BaseCurrency = baseCurrency;
         IssueDate = issueDate;
         DueDate = dueDate;
         DiscountAmount = discountAmount;
@@ -77,6 +81,9 @@ public sealed class CustomerInvoice : AggregateRoot
     public string? CustomerAddress { get; private set; }
     public string? CustomerTin { get; private set; }
     public string Currency { get; private set; }
+    public decimal ExchangeRate { get; private set; } = 1m;
+    public string BaseCurrency { get; private set; } = "TZS";
+    public decimal BaseTotalAmount { get; private set; }
     public DateTime IssueDate { get; private set; }
     public DateTime? DueDate { get; private set; }
     public string? PaymentInstructions { get; private set; }
@@ -124,11 +131,18 @@ public sealed class CustomerInvoice : AggregateRoot
         string? authorizedSignatoryName = null,
         string? authorizedSignatoryTitle = null,
         Guid? id = null,
-        string? verificationToken = null)
+        string? verificationToken = null,
+        decimal exchangeRate = 1m,
+        string? baseCurrency = null)
     {
         if (string.IsNullOrWhiteSpace(number))
         {
             throw new ArgumentException("Invoice number is required.", nameof(number));
+        }
+
+        if (exchangeRate <= 0m)
+        {
+            throw new ArgumentException("Exchange rate must be greater than zero.", nameof(exchangeRate));
         }
 
         var specs = lines?.ToList() ?? new List<CustomerInvoiceLineSpec>();
@@ -152,6 +166,16 @@ public sealed class CustomerInvoice : AggregateRoot
             ? "INVOICE"
             : documentTitle.Trim().ToUpperInvariant();
 
+        var normalizedCurrency = string.IsNullOrWhiteSpace(currency)
+            ? "TZS"
+            : currency.Trim().ToUpperInvariant();
+        var normalizedBaseCurrency = string.IsNullOrWhiteSpace(baseCurrency)
+            ? normalizedCurrency
+            : baseCurrency.Trim().ToUpperInvariant();
+        var effectiveExchangeRate = normalizedCurrency == normalizedBaseCurrency
+            ? 1m
+            : decimal.Round(exchangeRate, 6);
+
         var invoiceId = id.HasValue && id.Value != Guid.Empty ? id.Value : Guid.NewGuid();
 
         var invoice = new CustomerInvoice(
@@ -168,7 +192,9 @@ public sealed class CustomerInvoice : AggregateRoot
             string.IsNullOrWhiteSpace(customerEmail) ? null : customerEmail.Trim(),
             string.IsNullOrWhiteSpace(customerAddress) ? null : customerAddress.Trim(),
             string.IsNullOrWhiteSpace(customerTin) ? null : customerTin.Trim(),
-            string.IsNullOrWhiteSpace(currency) ? "TZS" : currency.Trim().ToUpperInvariant(),
+            normalizedCurrency,
+            effectiveExchangeRate,
+            normalizedBaseCurrency,
             issued,
             dueDate,
             decimal.Round(discountAmount, 2),
@@ -352,6 +378,7 @@ public sealed class CustomerInvoice : AggregateRoot
         DiscountAmount = effectiveDiscount;
         TaxAmount = decimal.Round(_lines.Sum(line => line.TaxAmount), 2);
         TotalAmount = (Subtotal - effectiveDiscount) + TaxAmount;
+        BaseTotalAmount = decimal.Round(TotalAmount * ExchangeRate, 2);
     }
 }
 

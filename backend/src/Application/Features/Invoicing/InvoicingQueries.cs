@@ -176,7 +176,10 @@ public sealed class GetPublicInvoiceVerificationQueryHandler
             payments,
             orgDto,
             DateTime.UtcNow,
-            IsAuthentic: true);
+            IsAuthentic: true,
+            ExchangeRate: invoice.ExchangeRate,
+            BaseCurrency: invoice.BaseCurrency,
+            BaseTotalAmount: invoice.BaseTotalAmount);
 
         return Result.Success(dto);
     }

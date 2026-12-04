@@ -1149,6 +1149,18 @@ public sealed class BusinessDbContext : DbContext, IUnitOfWork
                 entity.Property(i => i.CustomerAddress).HasColumnType("text");
                 entity.Property(i => i.CustomerTin).HasMaxLength(64);
                 entity.Property(i => i.Currency).IsRequired().HasMaxLength(3);
+                entity.Property(i => i.ExchangeRate)
+                    .IsRequired()
+                    .HasColumnType("decimal(18,6)")
+                    .HasDefaultValue(1m);
+                entity.Property(i => i.BaseCurrency)
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .HasDefaultValue("TZS");
+                entity.Property(i => i.BaseTotalAmount)
+                    .IsRequired()
+                    .HasColumnType("decimal(18,2)")
+                    .HasDefaultValue(0m);
                 entity.Property(i => i.Status).IsRequired();
                 entity.Property(i => i.Subtotal).IsRequired().HasColumnType("decimal(18,2)");
                 entity.Property(i => i.DiscountAmount).IsRequired().HasColumnType("decimal(18,2)");

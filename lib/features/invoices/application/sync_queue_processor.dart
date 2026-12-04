@@ -109,17 +109,21 @@ class SyncQueueProcessor {
           'customerName': invoice.customerName,
         if (invoice.customerAttention != null)
           'customerAttention': invoice.customerAttention,
-        if (invoice.customerPhone != null) 'customerPhone': invoice.customerPhone,
-        if (invoice.customerEmail != null) 'customerEmail': invoice.customerEmail,
+        if (invoice.customerPhone != null)
+          'customerPhone': invoice.customerPhone,
+        if (invoice.customerEmail != null)
+          'customerEmail': invoice.customerEmail,
         if (invoice.customerAddress != null)
           'customerAddress': invoice.customerAddress,
         if (invoice.customerTin != null) 'customerTin': invoice.customerTin,
         'currency': invoice.currency,
+        'exchangeRate': invoice.exchangeRate,
+        if (invoice.baseCurrency != null && invoice.baseCurrency!.isNotEmpty)
+          'baseCurrency': invoice.baseCurrency,
         'documentTitle': invoice.documentTitle,
         if (invoice.referenceNumber != null)
           'referenceNumber': invoice.referenceNumber,
-        if (invoice.paymentTerms != null)
-          'paymentTerms': invoice.paymentTerms,
+        if (invoice.paymentTerms != null) 'paymentTerms': invoice.paymentTerms,
         'issueDate': invoice.issueDate.toUtc().toIso8601String(),
         if (invoice.dueDate != null)
           'dueDate': invoice.dueDate!.toUtc().toIso8601String(),
@@ -154,7 +158,8 @@ class SyncQueueProcessor {
         debugPrint('[SyncQueueProcessor] Synced invoice: ${invoice.id}');
       }
     } catch (e) {
-      debugPrint('[SyncQueueProcessor] Failed to sync invoice ${invoice.id}: $e');
+      debugPrint(
+          '[SyncQueueProcessor] Failed to sync invoice ${invoice.id}: $e');
     }
   }
 
@@ -237,7 +242,8 @@ class SyncQueueProcessor {
         debugPrint('[SyncQueueProcessor] Synced delivery note: ${note.id}');
       }
     } catch (e) {
-      debugPrint('[SyncQueueProcessor] Failed to sync delivery note ${note.id}: $e');
+      debugPrint(
+          '[SyncQueueProcessor] Failed to sync delivery note ${note.id}: $e');
     }
   }
 

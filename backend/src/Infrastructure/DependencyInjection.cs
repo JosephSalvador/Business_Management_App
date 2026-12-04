@@ -92,6 +92,8 @@ public static class DependencyInjection
         services.AddScoped<ITenantDocumentConfigurationRepository, TenantDocumentConfigurationRepository>();
         services.AddSingleton<IHtmlSanitizerService, HtmlSanitizerService>();
         services.AddScoped<IDocumentTemplateRenderService, InvoiceTemplateRenderService>();
+        services.AddHttpClient();
+        services.AddScoped<IExchangeRateFeedService, ExchangeRateFeedService>();
         services.AddMemoryCache();
         services.AddScoped<IAppNotificationRepository, AppNotificationRepository>();
         services.AddScoped<IUserDeviceRepository, UserDeviceRepository>();

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/config/app_config.dart';
+import '../../../../shared/format/currency_registry.dart';
 import '../../../settings/data/organization_repository.dart';
 import '../../application/document_template_controller.dart';
 import '../../domain/document_template.dart';
@@ -59,7 +60,9 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final activeConfig = templateConfig ??
-        ref.watch(documentTemplateControllerProvider).currentInvoiceConfiguration;
+        ref
+            .watch(documentTemplateControllerProvider)
+            .currentInvoiceConfiguration;
     final style = activeConfig.layoutStyle;
     final primaryColor = _parseHex(
       activeConfig.themePrimaryHex,
@@ -72,13 +75,16 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
     final showLogo = activeConfig.showLogo;
 
     final dateFormat = DateFormat('dd/MM/yyyy');
-    final numberFormat = NumberFormat('#,##0.##');
-    final currency =
-        organization.currency != null && organization.currency!.isNotEmpty
-            ? organization.currency!
-            : 'TZS';
+    final currency = invoice.currency.trim().isNotEmpty
+        ? invoice.currency.trim().toUpperCase()
+        : (organization.currency != null &&
+                organization.currency!.trim().isNotEmpty
+            ? organization.currency!.trim().toUpperCase()
+            : 'TZS');
+    final numberFormat = CurrencyRegistry.numberFormatFor(currency);
 
-    String fmtMoney(double amount) => '$currency ${numberFormat.format(amount)}';
+    String fmtMoney(double amount) =>
+        CurrencyRegistry.formatAmount(amount, currencyCode: currency);
 
     final logoBytes =
         showLogo ? _decodeBase64Bytes(organization.logoBase64) : null;
@@ -93,15 +99,14 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
             : (organization.authorizedSignatoryName?.trim().isNotEmpty ?? false)
                 ? organization.authorizedSignatoryName!.trim()
                 : '';
-    final signatoryTitle =
-        (invoice.authorizedSignatoryTitle?.trim().isNotEmpty ?? false)
-            ? invoice.authorizedSignatoryTitle!.trim()
-            : (organization.authorizedSignatoryTitle?.trim().isNotEmpty ??
-                    false)
-                ? organization.authorizedSignatoryTitle!.trim()
-                : (isSwahili
-                    ? 'Sahihi Iliyoidhinishwa'
-                    : 'Authorized Signatory');
+    final signatoryTitle = (invoice.authorizedSignatoryTitle
+                ?.trim()
+                .isNotEmpty ??
+            false)
+        ? invoice.authorizedSignatoryTitle!.trim()
+        : (organization.authorizedSignatoryTitle?.trim().isNotEmpty ?? false)
+            ? organization.authorizedSignatoryTitle!.trim()
+            : (isSwahili ? 'Sahihi Iliyoidhinishwa' : 'Authorized Signatory');
 
     final verificationBaseUrl = () {
       try {
@@ -172,6 +177,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
           signatureBytes: signatureBytes,
           dateFormat: DateFormat('dd MMM yyyy'),
           numberFormat: numberFormat,
+          currency: currency,
           fmtMoney: fmtMoney,
           paymentInstructions: paymentInstructions,
           notesAndTerms: notesAndTerms,
@@ -1297,7 +1303,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
 
           _buildPaymentHistoryTable(
             numberFormat: numberFormat,
-            currency: organization.currency ?? 'TZS',
+            currency: currency,
             primaryColor: primaryColor,
           ),
 
@@ -1546,7 +1552,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                 const SizedBox(height: 16),
                 _buildStandardItemsTable(primaryColor, numberFormat),
                 const SizedBox(height: 14),
-                _buildStandardSummaryCard(primaryColor, fmtMoney),
+                _buildStandardSummaryCard(primaryColor, fmtMoney, currency),
                 const SizedBox(height: 14),
                 _buildSignatureAndQrFooter(
                   primaryColor: primaryColor,
@@ -1574,6 +1580,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
     required Uint8List? signatureBytes,
     required DateFormat dateFormat,
     required NumberFormat numberFormat,
+    required String currency,
     required String Function(double) fmtMoney,
     required String paymentInstructions,
     required String notesAndTerms,
@@ -1785,118 +1792,122 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                 const SizedBox(height: 14),
 
                 // 3. Bill To Box
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: _slate50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border(
-                      left: BorderSide(color: primaryColor, width: 4),
-                      top: const BorderSide(color: _slate200),
-                      right: const BorderSide(color: _slate200),
-                      bottom: const BorderSide(color: _slate200),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _slate50,
+                      border: Border(
+                        left: BorderSide(color: primaryColor, width: 4),
+                        top: const BorderSide(color: _slate200),
+                        right: const BorderSide(color: _slate200),
+                        bottom: const BorderSide(color: _slate200),
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isSwahili
-                            ? 'KWA MTEJA / MPOKEAJI (BILL TO)'
-                            : 'BILL TO (RECEIVER)',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          color: _slate500,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        invoice.customerLabel,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
-                          color: primaryColor,
-                        ),
-                      ),
-                      if (invoice.customerAttention != null &&
-                          invoice.customerAttention!.trim().isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Text(
-                            '${isSwahili ? "Kwa Uangalizi wa (Attn)" : "Attn"}: ${invoice.customerAttention!.trim()}',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: _slate700,
-                            ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isSwahili
+                              ? 'KWA MTEJA / MPOKEAJI (BILL TO)'
+                              : 'BILL TO (RECEIVER)',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: _slate500,
+                            letterSpacing: 0.8,
                           ),
                         ),
-                      if (invoice.customerAddress != null &&
-                          invoice.customerAddress!.trim().isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(
-                            invoice.customerAddress!.trim(),
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: _slate700,
-                            ),
-                          ),
-                        ),
-                      if ((invoice.customerPhone?.trim().isNotEmpty ?? false) ||
-                          (invoice.customerEmail?.trim().isNotEmpty ?? false) ||
-                          (invoice.customerTin?.trim().isNotEmpty ?? false) ||
-                          (invoice.customerVrn?.trim().isNotEmpty ?? false)) ...[
                         const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 14,
-                          runSpacing: 4,
-                          children: [
-                            if (invoice.customerPhone != null &&
-                                invoice.customerPhone!.trim().isNotEmpty)
-                              Text(
-                                'Tel: ${invoice.customerPhone!.trim()}',
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: _slate700,
-                                ),
-                              ),
-                            if (invoice.customerEmail != null &&
-                                invoice.customerEmail!.trim().isNotEmpty)
-                              Text(
-                                'Email: ${invoice.customerEmail!.trim()}',
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  color: _slate700,
-                                ),
-                              ),
-                            if (invoice.customerTin != null &&
-                                invoice.customerTin!.trim().isNotEmpty)
-                              Text(
-                                'TIN: ${invoice.customerTin!.trim()}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: secondaryColor,
-                                ),
-                              ),
-                            if (invoice.customerVrn != null &&
-                                invoice.customerVrn!.trim().isNotEmpty)
-                              Text(
-                                'VRN: ${invoice.customerVrn!.trim()}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: secondaryColor,
-                                ),
-                              ),
-                          ],
+                        Text(
+                          invoice.customerLabel,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: primaryColor,
+                          ),
                         ),
+                        if (invoice.customerAttention != null &&
+                            invoice.customerAttention!.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              '${isSwahili ? "Kwa Uangalizi wa (Attn)" : "Attn"}: ${invoice.customerAttention!.trim()}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _slate700,
+                              ),
+                            ),
+                          ),
+                        if (invoice.customerAddress != null &&
+                            invoice.customerAddress!.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              invoice.customerAddress!.trim(),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: _slate700,
+                              ),
+                            ),
+                          ),
+                        if ((invoice.customerPhone?.trim().isNotEmpty ?? false) ||
+                            (invoice.customerEmail?.trim().isNotEmpty ??
+                                false) ||
+                            (invoice.customerTin?.trim().isNotEmpty ?? false) ||
+                            (invoice.customerVrn?.trim().isNotEmpty ??
+                                false)) ...[
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 14,
+                            runSpacing: 4,
+                            children: [
+                              if (invoice.customerPhone != null &&
+                                  invoice.customerPhone!.trim().isNotEmpty)
+                                Text(
+                                  'Tel: ${invoice.customerPhone!.trim()}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _slate700,
+                                  ),
+                                ),
+                              if (invoice.customerEmail != null &&
+                                  invoice.customerEmail!.trim().isNotEmpty)
+                                Text(
+                                  'Email: ${invoice.customerEmail!.trim()}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: _slate700,
+                                  ),
+                                ),
+                              if (invoice.customerTin != null &&
+                                  invoice.customerTin!.trim().isNotEmpty)
+                                Text(
+                                  'TIN: ${invoice.customerTin!.trim()}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: secondaryColor,
+                                  ),
+                                ),
+                              if (invoice.customerVrn != null &&
+                                  invoice.customerVrn!.trim().isNotEmpty)
+                                Text(
+                                  'VRN: ${invoice.customerVrn!.trim()}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: secondaryColor,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
 
@@ -1908,7 +1919,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                 const SizedBox(height: 16),
 
                 // 5. Financial Summary Totals
-                _buildStandardSummaryCard(primaryColor, fmtMoney),
+                _buildStandardSummaryCard(primaryColor, fmtMoney, currency),
 
                 const SizedBox(height: 14),
 
@@ -2172,6 +2183,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
   Widget _buildStandardSummaryCard(
     Color primaryColor,
     String Function(double) fmtMoney,
+    String currency,
   ) {
     final isLightPrimary = primaryColor.computeLuminance() > 0.55;
     final barFg = isLightPrimary ? const Color(0xFF1E293B) : Colors.white;
@@ -2252,8 +2264,8 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
           ),
           if (invoice.payments.isNotEmpty)
             _buildPaymentHistoryTable(
-              numberFormat: NumberFormat('#,##0.##'),
-              currency: organization.currency ?? 'TZS',
+              numberFormat: CurrencyRegistry.numberFormatFor(currency),
+              currency: currency,
               primaryColor: primaryColor,
             ),
         ],
@@ -2391,8 +2403,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
         textAlign: alignRight ? TextAlign.right : TextAlign.left,
         style: TextStyle(
           fontSize: isHeader ? 10.5 : 11,
-          fontWeight:
-              (isHeader || isBold) ? FontWeight.w800 : FontWeight.w500,
+          fontWeight: (isHeader || isBold) ? FontWeight.w800 : FontWeight.w500,
           color: _navy,
         ),
       ),
@@ -2586,8 +2597,8 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                 children: [
                   _gridCell(isSwahili ? 'Tarehe' : 'Date', isHeader: true),
                   _gridCell(isSwahili ? 'Njia' : 'Method', isHeader: true),
-                  _gridCell(
-                      isSwahili ? 'Kumbukumbu' : 'Reference', isHeader: true),
+                  _gridCell(isSwahili ? 'Kumbukumbu' : 'Reference',
+                      isHeader: true),
                   _gridCell(
                     isSwahili ? 'Kiasi ($currency)' : 'Amount ($currency)',
                     isHeader: true,

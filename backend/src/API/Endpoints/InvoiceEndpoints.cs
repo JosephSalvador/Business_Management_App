@@ -85,7 +85,9 @@ public static class InvoiceEndpoints
                 request.AuthorizedSignatoryTitle,
                 request.Id,
                 request.InitialPayments,
-                request.VerificationToken),
+                request.VerificationToken,
+                request.ExchangeRate,
+                request.BaseCurrency),
             cancellationToken)).ToApiResult();
 
     private static async Task<IResult> RecordPaymentAsync(
@@ -125,7 +127,9 @@ public static class InvoiceEndpoints
         string? AuthorizedSignatoryTitle = null,
         Guid? Id = null,
         IReadOnlyList<CustomerInvoicePaymentRequest>? InitialPayments = null,
-        string? VerificationToken = null);
+        string? VerificationToken = null,
+        decimal ExchangeRate = 1m,
+        string? BaseCurrency = null);
 
     private sealed record RecordPaymentRequest(
         decimal Amount,

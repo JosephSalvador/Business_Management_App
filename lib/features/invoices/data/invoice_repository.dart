@@ -187,10 +187,10 @@ class InvoiceRepository {
     return CustomerInvoice(
       id: remote.id,
       number: remote.number.isNotEmpty ? remote.number : local.number,
-      documentTitle: (remote.documentTitle.isNotEmpty &&
-              remote.documentTitle != 'INVOICE')
-          ? remote.documentTitle
-          : local.documentTitle,
+      documentTitle:
+          (remote.documentTitle.isNotEmpty && remote.documentTitle != 'INVOICE')
+              ? remote.documentTitle
+              : local.documentTitle,
       referenceNumber:
           _preferNonEmpty(remote.referenceNumber, local.referenceNumber),
       paymentTerms: _preferNonEmpty(remote.paymentTerms, local.paymentTerms),
@@ -207,6 +207,12 @@ class InvoiceRepository {
       customerTin: _preferNonEmpty(remote.customerTin, local.customerTin),
       customerVrn: _preferNonEmpty(remote.customerVrn, local.customerVrn),
       currency: remote.currency.isNotEmpty ? remote.currency : local.currency,
+      exchangeRate:
+          remote.exchangeRate > 0 ? remote.exchangeRate : local.exchangeRate,
+      baseCurrency: _preferNonEmpty(remote.baseCurrency, local.baseCurrency),
+      baseTotalAmount: remote.totalAmount > 0
+          ? remote.baseTotalAmount
+          : local.baseTotalAmount,
       issueDate: remote.issueDate,
       dueDate: remote.dueDate ?? local.dueDate,
       notes: _preferNonEmpty(remote.notes, local.notes),
@@ -232,8 +238,7 @@ class InvoiceRepository {
           remote.totalAmount > 0 ? remote.totalAmount : local.totalAmount,
       amountPaid: remote.amountPaid > 0 ? remote.amountPaid : local.amountPaid,
       balanceDue: remote.totalAmount > 0 ? remote.balanceDue : local.balanceDue,
-      paymentMethod:
-          _preferNonEmpty(remote.paymentMethod, local.paymentMethod),
+      paymentMethod: _preferNonEmpty(remote.paymentMethod, local.paymentMethod),
       paymentReference:
           _preferNonEmpty(remote.paymentReference, local.paymentReference),
       paidAtUtc: remote.paidAtUtc ?? local.paidAtUtc,
@@ -261,6 +266,8 @@ class InvoiceRepository {
     String? customerTin,
     String? customerVrn,
     String currency = 'TZS',
+    double exchangeRate = 1.0,
+    String? baseCurrency,
     String documentTitle = 'INVOICE',
     String? referenceNumber,
     String? paymentTerms,
@@ -292,6 +299,8 @@ class InvoiceRepository {
       customerTin: customerTin,
       customerVrn: customerVrn,
       currency: currency,
+      exchangeRate: exchangeRate,
+      baseCurrency: baseCurrency,
       documentTitle: documentTitle,
       referenceNumber: referenceNumber,
       paymentTerms: paymentTerms,
@@ -317,7 +326,8 @@ class InvoiceRepository {
     final monthKey = '${issued.year}${issued.month.toString().padLeft(2, '0')}';
     int maxSeq = 0;
     if (_cache != null) {
-      final cachedCounter = await _cache.load('inv_seq_${cleanPrefix}_$monthKey');
+      final cachedCounter =
+          await _cache.load('inv_seq_${cleanPrefix}_$monthKey');
       if (cachedCounter != null && cachedCounter['seq'] is num) {
         maxSeq = (cachedCounter['seq'] as num).toInt();
       }
@@ -357,6 +367,8 @@ class InvoiceRepository {
     String? customerTin,
     String? customerVrn,
     String currency = 'TZS',
+    double exchangeRate = 1.0,
+    String? baseCurrency,
     String documentTitle = 'INVOICE',
     String? referenceNumber,
     String? paymentTerms,
@@ -428,6 +440,16 @@ class InvoiceRepository {
         : 'INV';
     final localNumberSeq = await _nextSequentialNumber(prefix, issued);
 
+    final normalizedCurrency =
+        currency.trim().isEmpty ? 'TZS' : currency.trim().toUpperCase();
+    final normalizedBase =
+        (baseCurrency != null && baseCurrency.trim().isNotEmpty)
+            ? baseCurrency.trim().toUpperCase()
+            : normalizedCurrency;
+    final effectiveRate = normalizedCurrency == normalizedBase
+        ? 1.0
+        : (exchangeRate > 0 ? exchangeRate : 1.0);
+
     // 1. Immediately instantiate local invoice stamped with isSynced = false
     final localInvoice = CustomerInvoice(
       id: clientId,
@@ -443,7 +465,10 @@ class InvoiceRepository {
       customerAddress: customerAddress?.trim(),
       customerTin: customerTin?.trim(),
       customerVrn: customerVrn?.trim(),
-      currency: currency,
+      currency: normalizedCurrency,
+      exchangeRate: effectiveRate,
+      baseCurrency: normalizedBase,
+      baseTotalAmount: totalAmount * effectiveRate,
       issueDate: issued,
       dueDate: dueDate,
       notes: notes?.trim(),
@@ -489,7 +514,9 @@ class InvoiceRepository {
         'customerTin': customerTin.trim(),
       if (customerVrn != null && customerVrn.trim().isNotEmpty)
         'customerVrn': customerVrn.trim(),
-      'currency': currency,
+      'currency': normalizedCurrency,
+      'exchangeRate': effectiveRate,
+      'baseCurrency': normalizedBase,
       'documentTitle': documentTitle,
       if (referenceNumber != null && referenceNumber.trim().isNotEmpty)
         'referenceNumber': referenceNumber.trim(),
@@ -619,9 +646,8 @@ class InvoiceRepository {
         paymentReference: (reference != null && reference.isNotEmpty)
             ? reference
             : localCurrent.paymentReference,
-        paidAtUtc: newStatus == InvoiceStatus.paid
-            ? now
-            : localCurrent.paidAtUtc,
+        paidAtUtc:
+            newStatus == InvoiceStatus.paid ? now : localCurrent.paidAtUtc,
         payments: updatedPayments,
         isSynced: false,
       );
@@ -764,6 +790,8 @@ class InvoiceRepository {
           ? customerVrn.trim()
           : existing.customerVrn,
       currency: existing.currency,
+      exchangeRate: existing.exchangeRate,
+      baseCurrency: existing.baseCurrency,
       documentTitle: 'TAX INVOICE',
       referenceNumber: 'Proforma #${existing.displayNumber(invoicePrefix)}',
       paymentTerms: existing.paymentTerms,
@@ -830,7 +858,11 @@ class InvoiceRepository {
         customerEmail: current.customerEmail,
         customerAddress: current.customerAddress,
         customerTin: current.customerTin,
+        customerVrn: current.customerVrn,
         currency: current.currency,
+        exchangeRate: current.exchangeRate,
+        baseCurrency: current.baseCurrency,
+        baseTotalAmount: current.baseTotalAmount,
         issueDate: current.issueDate,
         dueDate: current.dueDate,
         notes: current.notes,
@@ -923,10 +955,10 @@ class InvoiceRepository {
         sItem.referenceNumber,
         cachedSummary?.referenceNumber,
       );
-      String resolvedTitle = (sItem.documentTitle.isNotEmpty &&
-              sItem.documentTitle != 'INVOICE')
-          ? sItem.documentTitle
-          : (cachedSummary?.documentTitle ?? sItem.documentTitle);
+      String resolvedTitle =
+          (sItem.documentTitle.isNotEmpty && sItem.documentTitle != 'INVOICE')
+              ? sItem.documentTitle
+              : (cachedSummary?.documentTitle ?? sItem.documentTitle);
 
       if (resolvedCustomerName == null) {
         final fullRaw = await _cache.load('invoice_${sItem.id}');

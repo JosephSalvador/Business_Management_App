@@ -15,6 +15,8 @@ import '../../../settings/application/settings_controller.dart';
 import '../../../settings/data/organization_repository.dart';
 import '../../application/document_template_controller.dart';
 import '../../application/invoices_controller.dart';
+import '../../data/exchange_rate_service.dart';
+import '../../data/invoice_providers.dart';
 import '../../domain/invoice.dart';
 import '../widgets/invoice_a4_preview_card.dart';
 import '../widgets/invoice_branding_sheet.dart';
@@ -64,6 +66,14 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
 
   String _documentTitle = 'INVOICE';
   String _paymentTerms = 'Net 14';
+  String _baseCurrency = 'TZS';
+  String _currency = 'TZS';
+  double _exchangeRate = 1.0;
+  String _rateSource = 'identity';
+  bool _loadingRate = false;
+  final _exchangeRateController = TextEditingController(text: '1');
+  final Map<String, Map<String, double>> _currencyPriceCache = {};
+  final List<String> _customCurrencies = [];
   DateTime _issueDate = DateTime.now();
   DateTime? _dueDate = DateTime.now().add(const Duration(days: 14));
 
@@ -82,6 +92,7 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
 
   final _lines = <_LineInputs>[_LineInputs()];
   final _invoiceDiscountController = TextEditingController();
+  double? _baseInvoiceDiscount;
 
   bool _hasInitialDeposit = false;
   final List<_InitialPaymentEntry> _initialPaymentEntries = [];
@@ -109,11 +120,13 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
       ref.read(productsControllerProvider.notifier).load();
       ref.read(settingsControllerProvider.notifier).load();
       ref.read(documentTemplateControllerProvider.notifier).ensureLoaded();
+      ref.read(exchangeRateServiceProvider).refreshRates(_baseCurrency);
     });
   }
 
   @override
   void dispose() {
+    _exchangeRateController.dispose();
     _issueDateController.dispose();
     _dueDateController.dispose();
     _referenceController.dispose();
@@ -141,6 +154,21 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
   void _syncDefaultsFromOrganization(Organization org) {
     if (_prefilledFromOrg) return;
     _prefilledFromOrg = true;
+
+    final orgCurrency = CurrencyRegistry.normalizeCode(
+      org.currency,
+      fallback: 'TZS',
+    );
+    _baseCurrency = orgCurrency;
+    _currency = orgCurrency;
+    _exchangeRate = 1.0;
+    _rateSource = 'identity';
+    _exchangeRateController.text = '1';
+    Future.microtask(() {
+      if (mounted) {
+        ref.read(exchangeRateServiceProvider).refreshRates(orgCurrency);
+      }
+    });
 
     if (org.isVatRegistered) {
       _documentTitle = 'TAX INVOICE';
@@ -327,7 +355,10 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
       customerVrn: _customerVrnController.text.trim().isEmpty
           ? null
           : _customerVrnController.text.trim(),
-      currency: org?.currency ?? 'TZS',
+      currency: _currency,
+      exchangeRate: _exchangeRate,
+      baseCurrency: _baseCurrency,
+      baseTotalAmount: _totalAmount * _exchangeRate,
       issueDate: _issueDate,
       dueDate: _dueDate,
       notes: _notesController.text.trim().isEmpty
@@ -374,6 +405,199 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
         _dueDateController.text = _isoDate(nextDue);
       }
     });
+  }
+
+  Future<Map<String, double>> _loadNativeCurrencyPrices(String currency) async {
+    final normalized = CurrencyRegistry.normalizeCode(currency);
+    final cached = _currencyPriceCache[normalized];
+    if (cached != null) return cached;
+
+    try {
+      final repo = ref.read(productRepositoryProvider);
+      final lists = await repo.priceLists();
+      final matching = lists.where(
+        (pl) => pl.currency.trim().toUpperCase() == normalized,
+      );
+      final map = <String, double>{};
+      for (final pl in matching) {
+        final rows = await repo.prices(pl.id);
+        for (final row in rows) {
+          if (row.price > 0) {
+            map.putIfAbsent(row.productId, () => row.price);
+          }
+        }
+      }
+      _currencyPriceCache[normalized] = map;
+      return map;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  void _captureBaseAmountsBeforeRateChange() {
+    for (final line in _lines) {
+      if (line.baseUnitPrice == null && line.parsedUnitPrice > 0) {
+        line.baseUnitPrice = line.parsedUnitPrice * _exchangeRate;
+      }
+      if (line.baseDiscount == null && line.parsedDiscount > 0) {
+        line.baseDiscount = line.parsedDiscount * _exchangeRate;
+      }
+    }
+    if (_baseInvoiceDiscount == null && _invoiceDiscount > 0) {
+      _baseInvoiceDiscount = _invoiceDiscount * _exchangeRate;
+    }
+    for (final entry in _initialPaymentEntries) {
+      if (entry.baseAmount == null && entry.amount > 0) {
+        entry.baseAmount = entry.amount * _exchangeRate;
+      }
+    }
+  }
+
+  void _applyCurrencyAndRate(
+    String targetCurrency,
+    double nextRate,
+    String source, {
+    bool updateControllerText = true,
+  }) {
+    if (nextRate <= 0 || !nextRate.isFinite) return;
+    final nativePrices = _currencyPriceCache[targetCurrency] ?? const {};
+
+    setState(() {
+      _currency = targetCurrency;
+      _exchangeRate = targetCurrency == _baseCurrency ? 1.0 : nextRate;
+      _rateSource = targetCurrency == _baseCurrency ? 'identity' : source;
+      _loadingRate = false;
+      if (updateControllerText) {
+        _exchangeRateController.text =
+            ExchangeRateService.formatRateDisplay(_exchangeRate);
+      }
+
+      for (final line in _lines) {
+        final nativePrice =
+            line.productId != null ? nativePrices[line.productId!] : null;
+        if (nativePrice != null && nativePrice > 0) {
+          line.unitPrice.text =
+              CurrencyRegistry.formatInputValue(nativePrice, targetCurrency);
+        } else if (line.baseUnitPrice != null && line.baseUnitPrice! > 0) {
+          final converted = roundToCurrency(
+            line.baseUnitPrice! / _exchangeRate,
+            targetCurrency,
+          );
+          line.unitPrice.text =
+              CurrencyRegistry.formatInputValue(converted, targetCurrency);
+        }
+
+        if (line.baseDiscount != null && line.baseDiscount! > 0) {
+          final convertedDisc = roundToCurrency(
+            line.baseDiscount! / _exchangeRate,
+            targetCurrency,
+          );
+          line.discount.text =
+              CurrencyRegistry.formatInputValue(convertedDisc, targetCurrency);
+        }
+      }
+
+      if (_baseInvoiceDiscount != null && _baseInvoiceDiscount! > 0) {
+        final convertedInvDisc = roundToCurrency(
+          _baseInvoiceDiscount! / _exchangeRate,
+          targetCurrency,
+        );
+        _invoiceDiscountController.text =
+            CurrencyRegistry.formatInputValue(convertedInvDisc, targetCurrency);
+      }
+
+      for (final entry in _initialPaymentEntries) {
+        if (entry.baseAmount != null && entry.baseAmount! > 0) {
+          final convertedAmt = roundToCurrency(
+            entry.baseAmount! / _exchangeRate,
+            targetCurrency,
+          );
+          entry.amountController.text =
+              CurrencyRegistry.formatInputValue(convertedAmt, targetCurrency);
+        }
+      }
+    });
+  }
+
+  Future<void> _onCurrencySelected(
+    String nextCurrency, {
+    bool preferMarketRate = false,
+  }) async {
+    final normalized = CurrencyRegistry.normalizeCode(nextCurrency);
+    _captureBaseAmountsBeforeRateChange();
+
+    if (normalized == _baseCurrency) {
+      await _loadNativeCurrencyPrices(normalized);
+      if (!mounted) return;
+      _applyCurrencyAndRate(normalized, 1.0, 'identity');
+      return;
+    }
+
+    setState(() {
+      _currency = normalized;
+      _loadingRate = true;
+    });
+
+    final rateService = ref.read(exchangeRateServiceProvider);
+    final results = await Future.wait([
+      rateService.resolveRate(
+        fromCurrency: normalized,
+        toCurrency: _baseCurrency,
+        preferMarketRate: preferMarketRate,
+      ),
+      _loadNativeCurrencyPrices(normalized),
+    ]);
+    if (!mounted || _currency != normalized) return;
+
+    final resolution = results[0] as ExchangeRateResolution;
+    _applyCurrencyAndRate(normalized, resolution.rate, resolution.source);
+  }
+
+  Future<void> _promptCustomCurrency() async {
+    final isSw = Localizations.localeOf(context).languageCode == 'sw';
+    final controller = TextEditingController();
+    try {
+      final entered = await showDialog<String>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: Text(isSw ? 'Weka Msimbo wa Sarafu' : 'Enter Currency Code'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 3,
+            textCapitalization: TextCapitalization.characters,
+            decoration: InputDecoration(
+              labelText: isSw ? 'Msimbo wa ISO-4217' : 'ISO-4217 Code',
+              hintText: 'e.g. INR, JPY, CAD',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: Text(isSw ? 'Ghairi' : 'Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final code = controller.text.trim().toUpperCase();
+                if (RegExp(r'^[A-Z]{3}$').hasMatch(code)) {
+                  Navigator.of(dialogCtx).pop(code);
+                }
+              },
+              child: Text(isSw ? 'Tumia' : 'Apply'),
+            ),
+          ],
+        ),
+      );
+      if (entered != null && mounted) {
+        if (!CurrencyRegistry.isKnownCode(entered) &&
+            !_customCurrencies.contains(entered)) {
+          _customCurrencies.add(entered);
+        }
+        await _onCurrencySelected(entered);
+      }
+    } finally {
+      controller.dispose();
+    }
   }
 
   @override
@@ -443,973 +667,1017 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
             ),
           ],
         ),
-      body: WaveBackground(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          children: [
-            _WizardStepper(
-              step: _step,
-              isSwahili: isSw,
-              onTap: (i) {
-                if (i < _step) setState(() => _step = i);
-              },
-            ),
-            const SizedBox(height: 10),
-            if (org != null)
-              _SenderChip(organization: org, isSwahili: isSw),
-            const SizedBox(height: 12),
-
-            if (_step == 0) ...[
-              // 2. Document Type & Tracking Metadata Card
-              Card(
-                elevation: isDark ? 0 : 0.5,
-                color: cardBg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: borderColor),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _SectionHeader(
-                        icon: Icons.description_outlined,
-                        title: isSw
-                            ? '1. Aina ya Hati & Tarehe'
-                            : '1. Document Type & Dates',
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          for (final docTitle in _documentTitles)
-                            ChoiceChip(
-                              label: Text(docTitle),
-                              selected: _documentTitle == docTitle,
-                              selectedColor: AppColors.primaryContainer,
-                              backgroundColor:
-                                  AppColors.resolveSurfaceSecondary(context),
-                              side: BorderSide(
-                                color: _documentTitle == docTitle
-                                    ? AppColors.primary
-                                    : borderColor,
-                              ),
-                              labelStyle: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: _documentTitle == docTitle
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                                color: _documentTitle == docTitle
-                                    ? AppColors.primary
-                                    : textPrimary,
-                              ),
-                              onSelected: (_) => setState(() {
-                                _documentTitle = docTitle;
-                                final orgState =
-                                    ref.read(settingsControllerProvider);
-                                final vatRate = (orgState is SettingsLoaded &&
-                                        orgState.organization.defaultVatRate > 0)
-                                    ? orgState.organization.defaultVatRate
-                                    : 18.0;
-                                if (docTitle == 'TAX INVOICE') {
-                                  for (final line in _lines) {
-                                    if (line.taxRatePercent == 0) {
-                                      line.taxRatePercent = vatRate;
+        body: WaveBackground(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            children: [
+              _WizardStepper(
+                step: _step,
+                isSwahili: isSw,
+                onTap: (i) {
+                  if (i < _step) setState(() => _step = i);
+                },
+              ),
+              const SizedBox(height: 10),
+              if (org != null) _SenderChip(organization: org, isSwahili: isSw),
+              const SizedBox(height: 12),
+              if (_step == 0) ...[
+                // 2. Document Type & Tracking Metadata Card
+                Card(
+                  elevation: isDark ? 0 : 0.5,
+                  color: cardBg,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: borderColor),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SectionHeader(
+                          icon: Icons.description_outlined,
+                          title: isSw
+                              ? '1. Aina ya Hati & Tarehe'
+                              : '1. Document Type & Dates',
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final docTitle in _documentTitles)
+                              ChoiceChip(
+                                label: Text(docTitle),
+                                selected: _documentTitle == docTitle,
+                                selectedColor: AppColors.primaryContainer,
+                                backgroundColor:
+                                    AppColors.resolveSurfaceSecondary(context),
+                                side: BorderSide(
+                                  color: _documentTitle == docTitle
+                                      ? AppColors.primary
+                                      : borderColor,
+                                ),
+                                labelStyle: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: _documentTitle == docTitle
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: _documentTitle == docTitle
+                                      ? AppColors.primary
+                                      : textPrimary,
+                                ),
+                                onSelected: (_) => setState(() {
+                                  _documentTitle = docTitle;
+                                  final orgState =
+                                      ref.read(settingsControllerProvider);
+                                  final vatRate = (orgState is SettingsLoaded &&
+                                          orgState.organization.defaultVatRate >
+                                              0)
+                                      ? orgState.organization.defaultVatRate
+                                      : 18.0;
+                                  if (docTitle == 'TAX INVOICE') {
+                                    for (final line in _lines) {
+                                      if (line.taxRatePercent == 0) {
+                                        line.taxRatePercent = vatRate;
+                                      }
+                                    }
+                                  } else {
+                                    for (final line in _lines) {
+                                      line.taxRatePercent = 0;
                                     }
                                   }
-                                } else {
-                                  for (final line in _lines) {
-                                    line.taxRatePercent = 0;
-                                  }
-                                }
-                              }),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        isSw
-                            ? 'Masharti ya Malipo (Payment Terms)'
-                            : 'Payment Terms',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: textSecondary,
+                                }),
+                              ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          for (final (term, days) in _paymentTermPresets)
-                            ChoiceChip(
-                              label: Text(term),
-                              selected: _paymentTerms == term,
-                              selectedColor: AppColors.primaryContainer,
-                              backgroundColor:
-                                  AppColors.resolveSurfaceSecondary(context),
-                              side: BorderSide(
-                                color: _paymentTerms == term
-                                    ? AppColors.primary
-                                    : borderColor,
-                              ),
-                              labelStyle: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: _paymentTerms == term
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                                color: _paymentTerms == term
-                                    ? AppColors.primary
-                                    : textPrimary,
-                              ),
-                              onSelected: (_) =>
-                                  _applyPaymentTermPreset(term, days),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _issueDateController,
-                              readOnly: true,
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                labelText:
-                                    isSw ? 'Tarehe ya Kutolewa' : 'Issue Date',
-                                prefixIcon:
-                                    const Icon(Icons.calendar_today, size: 18),
-                              ),
-                              onTap: _pickIssueDate,
-                            ),
+                        const SizedBox(height: 12),
+                        _buildCurrencyCardContent(
+                          context: context,
+                          isSw: isSw,
+                          textPrimary: textPrimary,
+                          textSecondary: textSecondary,
+                          cardBg: cardBg,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          isSw
+                              ? 'Masharti ya Malipo (Payment Terms)'
+                              : 'Payment Terms',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: textSecondary,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _dueDateController,
-                              readOnly: true,
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final (term, days) in _paymentTermPresets)
+                              ChoiceChip(
+                                label: Text(term),
+                                selected: _paymentTerms == term,
+                                selectedColor: AppColors.primaryContainer,
+                                backgroundColor:
+                                    AppColors.resolveSurfaceSecondary(context),
+                                side: BorderSide(
+                                  color: _paymentTerms == term
+                                      ? AppColors.primary
+                                      : borderColor,
+                                ),
+                                labelStyle: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: _paymentTerms == term
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: _paymentTerms == term
+                                      ? AppColors.primary
+                                      : textPrimary,
+                                ),
+                                onSelected: (_) =>
+                                    _applyPaymentTermPreset(term, days),
                               ),
-                              decoration: InputDecoration(
-                                labelText: loc.invoiceDueDate,
-                                hintText: 'YYYY-MM-DD',
-                                prefixIcon:
-                                    const Icon(Icons.event_outlined, size: 18),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _issueDateController,
+                                readOnly: true,
+                                style: TextStyle(
+                                  color: textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: isSw
+                                      ? 'Tarehe ya Kutolewa'
+                                      : 'Issue Date',
+                                  prefixIcon: const Icon(Icons.calendar_today,
+                                      size: 18),
+                                ),
+                                onTap: _pickIssueDate,
                               ),
-                              onTap: _pickDueDate,
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _referenceController,
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontWeight: FontWeight.w500,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: _dueDateController,
+                                readOnly: true,
+                                style: TextStyle(
+                                  color: textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: loc.invoiceDueDate,
+                                  hintText: 'YYYY-MM-DD',
+                                  prefixIcon: const Icon(Icons.event_outlined,
+                                      size: 18),
+                                ),
+                                onTap: _pickDueDate,
+                              ),
+                            ),
+                          ],
                         ),
-                        decoration: InputDecoration(
-                          labelText: isSw
-                              ? 'Namba ya Kumbukumbu / LPO / Nukuu (Hiari)'
-                              : 'Reference / PO / Quote Number (Optional)',
-                          hintText: isSw
-                              ? 'Mfano: PO-2026-089 au Mkataba #12'
-                              : 'e.g. PO-2026-089 or Quote #104',
-                          prefixIcon: const Icon(Icons.tag, size: 18),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // 3. Client ("Bill To") Card
-              Card(
-                elevation: isDark ? 0 : 0.5,
-                color: cardBg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: borderColor),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _SectionHeader(
-                        icon: Icons.person_outline,
-                        title: isSw
-                            ? '2. Taarifa za Mteja / Mpokeaji (Bill To)'
-                            : '2. Receiver ("Bill To") Details',
-                      ),
-                      const SizedBox(height: 10),
-                      if (customerIds.isNotEmpty) ...[
-                        DropdownButtonFormField<String>(
-                          key: ValueKey(_customerId),
-                          initialValue: customerIds.containsKey(_customerId)
-                              ? _customerId
-                              : null,
-                          isExpanded: true,
-                          dropdownColor: cardBg,
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _referenceController,
                           style: TextStyle(
                             color: textPrimary,
-                            fontSize: 14,
                             fontWeight: FontWeight.w500,
                           ),
                           decoration: InputDecoration(
                             labelText: isSw
-                                ? 'Chagua Mteja Aliyehifadhiwa (Hiari)'
-                                : 'Select Saved Customer (Optional)',
-                            prefixIcon: const Icon(
-                              Icons.people_alt_outlined,
-                              size: 18,
-                            ),
+                                ? 'Namba ya Kumbukumbu / LPO / Nukuu (Hiari)'
+                                : 'Reference / PO / Quote Number (Optional)',
+                            hintText: isSw
+                                ? 'Mfano: PO-2026-089 au Mkataba #12'
+                                : 'e.g. PO-2026-089 or Quote #104',
+                            prefixIcon: const Icon(Icons.tag, size: 18),
                           ),
-                          items: [
-                            DropdownMenuItem<String>(
-                              value: null,
-                              child: Text(
-                                isSw
-                                    ? 'Mteja Mpya (Jaza taarifa hapa chini)'
-                                    : 'New / Custom Receiver (Enter details below)',
-                                style: TextStyle(color: textPrimary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                // 3. Client ("Bill To") Card
+                Card(
+                  elevation: isDark ? 0 : 0.5,
+                  color: cardBg,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: borderColor),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SectionHeader(
+                          icon: Icons.person_outline,
+                          title: isSw
+                              ? '2. Taarifa za Mteja / Mpokeaji (Bill To)'
+                              : '2. Receiver ("Bill To") Details',
+                        ),
+                        const SizedBox(height: 10),
+                        if (customerIds.isNotEmpty) ...[
+                          DropdownButtonFormField<String>(
+                            key: ValueKey(_customerId),
+                            initialValue: customerIds.containsKey(_customerId)
+                                ? _customerId
+                                : null,
+                            isExpanded: true,
+                            dropdownColor: cardBg,
+                            style: TextStyle(
+                              color: textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: isSw
+                                  ? 'Chagua Mteja Aliyehifadhiwa (Hiari)'
+                                  : 'Select Saved Customer (Optional)',
+                              prefixIcon: const Icon(
+                                Icons.people_alt_outlined,
+                                size: 18,
                               ),
                             ),
-                            for (final entry in customerIds.entries)
+                            items: [
                               DropdownMenuItem<String>(
-                                value: entry.key,
+                                value: null,
                                 child: Text(
-                                  entry.value,
+                                  isSw
+                                      ? 'Mteja Mpya (Jaza taarifa hapa chini)'
+                                      : 'New / Custom Receiver (Enter details below)',
                                   style: TextStyle(color: textPrimary),
                                 ),
                               ),
-                          ],
-                          onChanged: (value) =>
-                              _onSelectCustomer(value, customerItems),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: TextField(
-                              controller: _customerNameController,
-                              onChanged: (val) {
-                                final selectedName = _customerId != null
-                                    ? customerIds[_customerId]
-                                    : null;
-                                setState(() {
-                                  if (selectedName != null &&
-                                      val.trim() != selectedName.trim()) {
-                                    _customerId = null;
-                                  }
-                                });
-                              },
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                labelText: isSw
-                                    ? 'Jina la Mteja / Kampuni *'
-                                    : 'Receiver / Company Name *',
-                                hintText: isSw
-                                    ? 'Mfano: Kilimanjaro Logistics Ltd'
-                                    : 'e.g. Acme Builders Ltd',
-                              ),
-                            ),
+                              for (final entry in customerIds.entries)
+                                DropdownMenuItem<String>(
+                                  value: entry.key,
+                                  child: Text(
+                                    entry.value,
+                                    style: TextStyle(color: textPrimary),
+                                  ),
+                                ),
+                            ],
+                            onChanged: (value) =>
+                                _onSelectCustomer(value, customerItems),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: _customerPhoneController,
-                              keyboardType: TextInputType.phone,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                labelText:
-                                    isSw ? 'Simu ya Mteja' : 'Receiver Phone',
-                                hintText: '+255...',
-                              ),
-                            ),
-                          ),
+                          const SizedBox(height: 10),
                         ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: TextField(
-                              controller: _customerAddressController,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                labelText: isSw
-                                    ? 'Anwani / Mahali pa Mteja'
-                                    : 'Receiver Address / Location',
-                                hintText: isSw
-                                    ? 'Mfano: Sinza Mori, Dar es Salaam'
-                                    : 'e.g. Plot 42, Nyerere Rd, Dar es Salaam',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: _customerTinController,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                labelText:
-                                    isSw ? 'TIN ya Mteja' : 'Receiver TIN',
-                                hintText: '123-456-789',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _customerAttentionController,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                labelText: isSw
-                                    ? 'Kwa Uangalizi wa (Attn)'
-                                    : 'Attention / Contact Person',
-                                hintText: isSw
-                                    ? 'Mfano: Meneja Manunuzi'
-                                    : 'e.g. Procurement Manager',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _customerEmailController,
-                              keyboardType: TextInputType.emailAddress,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                labelText: isSw
-                                    ? 'Barua Pepe ya Mteja'
-                                    : 'Receiver Email',
-                                hintText: 'client@company.co.tz',
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _customerVrnController,
-                        onChanged: (_) => setState(() {}),
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: isSw
-                              ? 'VRN ya Mteja (Usajili wa VAT - Hiari)'
-                              : 'Receiver VRN (VAT Registration - Optional)',
-                          hintText: isSw
-                              ? 'Mfano: 40-123456-X'
-                              : 'e.g. 40-123456-X',
-                        ),
-                      ),
-                      if (_customerNameController.text.trim().isEmpty) ...[
-                        const SizedBox(height: 8),
                         Row(
                           children: [
-                            const Icon(
-                              Icons.info_outline,
-                              size: 15,
-                              color: AppColors.primary,
-                            ),
-                            const SizedBox(width: 6),
                             Expanded(
-                              child: Text(
-                                isSw
-                                    ? 'Andika jina la mteja au kampuni kuendelea hatua inayofuata.'
-                                    : 'Enter the receiver or company name to continue to the next step.',
+                              flex: 3,
+                              child: TextField(
+                                controller: _customerNameController,
+                                onChanged: (val) {
+                                  final selectedName = _customerId != null
+                                      ? customerIds[_customerId]
+                                      : null;
+                                  setState(() {
+                                    if (selectedName != null &&
+                                        val.trim() != selectedName.trim()) {
+                                      _customerId = null;
+                                    }
+                                  });
+                                },
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  color: textSecondary,
+                                  color: textPrimary,
                                   fontWeight: FontWeight.w500,
                                 ),
+                                decoration: InputDecoration(
+                                  labelText: isSw
+                                      ? 'Jina la Mteja / Kampuni *'
+                                      : 'Receiver / Company Name *',
+                                  hintText: isSw
+                                      ? 'Mfano: Kilimanjaro Logistics Ltd'
+                                      : 'e.g. Acme Builders Ltd',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: _customerPhoneController,
+                                keyboardType: TextInputType.phone,
+                                onChanged: (_) => setState(() {}),
+                                style: TextStyle(
+                                  color: textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText:
+                                      isSw ? 'Simu ya Mteja' : 'Receiver Phone',
+                                  hintText: '+255...',
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-
-            if (_step == 1) ...[
-              // 4. Itemised Line Items Section
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _SectionHeader(
-                    icon: Icons.format_list_numbered_outlined,
-                    title: isSw
-                        ? '3. Bidhaa au Huduma (Line Items)'
-                        : '3. Itemised Products / Services',
-                  ),
-                  TextButton.icon(
-                    onPressed: _pickFromCatalogForNewLine,
-                    icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                    label: Text(isSw ? 'Chagua Katalogi' : 'From Catalog'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              for (var i = 0; i < _lines.length; i++)
-                _LineCard(
-                  index: i,
-                  inputs: _lines[i],
-                  unitsOfMeasure: _unitsOfMeasure,
-                  canRemove: _lines.length > 1,
-                  isSwahili: isSw,
-                  onChanged: () => setState(() {}),
-                  onPickCatalog: () => _pickProductForLine(_lines[i]),
-                  onRemove: () {
-                    setState(() {
-                      final removed = _lines.removeAt(i);
-                      removed.dispose();
-                    });
-                  },
-                ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: () => setState(() => _lines.add(_LineInputs())),
-                  icon: const Icon(Icons.add),
-                  label: Text(loc.invoiceAddLine),
-                ),
-              ),
-            ],
-
-            if (_step == 2) ...[
-              // 5. Financial Summary & Initial Deposit Card
-              Card(
-                elevation: isDark ? 0 : 0.5,
-                color: cardBg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: borderColor),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _SectionHeader(
-                        icon: Icons.calculate_outlined,
-                        title: isSw
-                            ? '4. Muhtasari wa Fedha & Malipo ya Awali'
-                            : '4. Financial Summary & Deposit',
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            isSw ? 'Jumla Ndogo (Subtotal)' : 'Subtotal',
-                            style: TextStyle(
-                              color: textSecondary,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          Text(
-                            formatMoney(_subtotal),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _invoiceDiscountController,
-                        style: TextStyle(
-                          color: textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setState(() {}),
-                        decoration: InputDecoration(
-                          labelText: isSw
-                              ? 'Punguzo la Ankara (Invoice Discount)'
-                              : 'Invoice Discount (Optional)',
-                          prefixIcon:
-                              const Icon(Icons.discount_outlined, size: 18),
-                        ),
-                      ),
-                      if (_totalTax > 0) ...[
                         const SizedBox(height: 10),
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              isSw ? 'VAT (Kodi ya Ongezeko)' : 'VAT Amount',
-                              style: const TextStyle(
-                                color: Color(0xFF2563EB),
-                                fontWeight: FontWeight.w600,
+                            Expanded(
+                              flex: 3,
+                              child: TextField(
+                                controller: _customerAddressController,
+                                onChanged: (_) => setState(() {}),
+                                style: TextStyle(
+                                  color: textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: isSw
+                                      ? 'Anwani / Mahali pa Mteja'
+                                      : 'Receiver Address / Location',
+                                  hintText: isSw
+                                      ? 'Mfano: Sinza Mori, Dar es Salaam'
+                                      : 'e.g. Plot 42, Nyerere Rd, Dar es Salaam',
+                                ),
                               ),
                             ),
-                            Text(
-                              formatMoney(_totalTax),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF2563EB),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: _customerTinController,
+                                onChanged: (_) => setState(() {}),
+                                style: TextStyle(
+                                  color: textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText:
+                                      isSw ? 'TIN ya Mteja' : 'Receiver TIN',
+                                  hintText: '123-456-789',
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ],
-                      const Divider(height: 20),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            loc.invoiceTotal,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: textPrimary,
-                            ),
-                          ),
-                          Text(
-                            formatMoney(_totalAmount),
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          isSw
-                              ? 'Weka Malipo ya Awali / Advance (Deposit)'
-                              : 'Record Initial Deposit / Advance Paid',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: textPrimary,
-                          ),
-                        ),
-                        value: _hasInitialDeposit,
-                        onChanged: (val) =>
-                            setState(() => _hasInitialDeposit = val),
-                      ),
-                      if (_hasInitialDeposit) ...[
-                        const SizedBox(height: 8),
-                        for (var i = 0;
-                            i < _initialPaymentEntries.length;
-                            i++) ...[
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            margin: const EdgeInsets.only(bottom: 8),
-                            decoration: BoxDecoration(
-                              color: AppColors.resolveSurfaceSecondary(context),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: borderColor),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      isSw
-                                          ? 'Njia ya Malipo #${i + 1}'
-                                          : 'Payment Entry #${i + 1}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.primary,
-                                      ),
-                                    ),
-                                    if (_initialPaymentEntries.length > 1)
-                                      InkWell(
-                                        onTap: () {
-                                          setState(() {
-                                            final removed =
-                                                _initialPaymentEntries
-                                                    .removeAt(i);
-                                            removed.dispose();
-                                          });
-                                        },
-                                        borderRadius: BorderRadius.circular(16),
-                                        child: const Padding(
-                                          padding: EdgeInsets.all(4),
-                                          child: Icon(
-                                            Icons.close,
-                                            size: 16,
-                                            color: AppColors.error,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      flex: 3,
-                                      child: TextField(
-                                        controller: _initialPaymentEntries[i]
-                                            .amountController,
-                                        style: TextStyle(
-                                          color: textPrimary,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        keyboardType: const TextInputType
-                                            .numberWithOptions(decimal: true),
-                                        onChanged: (_) => setState(() {}),
-                                        decoration: InputDecoration(
-                                          labelText: isSw
-                                              ? 'Kiasi Kilicholipwa'
-                                              : 'Amount Paid',
-                                          isDense: true,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      flex: 3,
-                                      child: DropdownButtonFormField<String>(
-                                        initialValue:
-                                            _initialPaymentEntries[i].method,
-                                        isExpanded: true,
-                                        dropdownColor: cardBg,
-                                        style: TextStyle(
-                                          color: textPrimary,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        decoration: InputDecoration(
-                                          labelText: loc.invoicePaymentMethod,
-                                          isDense: true,
-                                        ),
-                                        items: [
-                                          for (final method in _paymentMethods)
-                                            DropdownMenuItem(
-                                              value: method,
-                                              child: Text(
-                                                method,
-                                                style: TextStyle(
-                                                    color: textPrimary),
-                                              ),
-                                            ),
-                                        ],
-                                        onChanged: (val) {
-                                          if (val != null) {
-                                            setState(() =>
-                                                _initialPaymentEntries[i]
-                                                    .method = val);
-                                          }
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                TextField(
-                                  controller: _initialPaymentEntries[i]
-                                      .referenceController,
-                                  style: TextStyle(
-                                    color: textPrimary,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                  onChanged: (_) => setState(() {}),
-                                  decoration: InputDecoration(
-                                    labelText: loc.invoicePaymentReference,
-                                    hintText: isSw
-                                        ? 'Namba ya Kumbukumbu / Muamala'
-                                        : 'Tx / Receipt / Ref No',
-                                    isDense: true,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _initialPaymentEntries.add(
-                                  _InitialPaymentEntry(
-                                    method: _paymentMethods.first,
-                                  ),
-                                );
-                              });
-                            },
-                            icon: const Icon(Icons.add, size: 16),
-                            label: Text(
-                              isSw
-                                  ? 'Ongeza Njia Nyingine (Split Deposit)'
-                                  : 'Add Another Payment (Split Deposit)',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        ),
-                        if (_initialPaymentEntries.length > 1) ...[
-                          const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                isSw
-                                    ? 'Jumla ya Amana / Advance:'
-                                    : 'Total Deposit Paid:',
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _customerAttentionController,
+                                onChanged: (_) => setState(() {}),
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: textSecondary,
+                                  color: textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: isSw
+                                      ? 'Kwa Uangalizi wa (Attn)'
+                                      : 'Attention / Contact Person',
+                                  hintText: isSw
+                                      ? 'Mfano: Meneja Manunuzi'
+                                      : 'e.g. Procurement Manager',
                                 ),
                               ),
-                              Text(
-                                formatMoney(_initialPaid),
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: _customerEmailController,
+                                keyboardType: TextInputType.emailAddress,
+                                onChanged: (_) => setState(() {}),
+                                style: TextStyle(
+                                  color: textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: isSw
+                                      ? 'Barua Pepe ya Mteja'
+                                      : 'Receiver Email',
+                                  hintText: 'client@company.co.tz',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _customerVrnController,
+                          onChanged: (_) => setState(() {}),
+                          style: TextStyle(
+                            color: textPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: isSw
+                                ? 'VRN ya Mteja (Usajili wa VAT - Hiari)'
+                                : 'Receiver VRN (VAT Registration - Optional)',
+                            hintText: isSw
+                                ? 'Mfano: 40-123456-X'
+                                : 'e.g. 40-123456-X',
+                          ),
+                        ),
+                        if (_customerNameController.text.trim().isEmpty) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.info_outline,
+                                size: 15,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  isSw
+                                      ? 'Andika jina la mteja au kampuni kuendelea hatua inayofuata.'
+                                      : 'Enter the receiver or company name to continue to the next step.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ],
                       ],
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF1E293B)
-                              : Theme.of(context)
-                                  .colorScheme
-                                  .primary
-                                  .withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isDark
-                                ? const Color(0xFF334155)
-                                : Theme.of(context)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: 0.25),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              isSw ? 'SALIO LA KULIPWA' : 'BALANCE DUE',
-                              style: TextStyle(
-                                color: isDark
-                                    ? const Color(0xFF93C5FD)
-                                    : Theme.of(context).colorScheme.primary,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
-                              ),
-                            ),
-                            Text(
-                              formatMoney(_balanceDue),
-                              style: TextStyle(
-                                color: isDark
-                                    ? Colors.white
-                                    : Theme.of(context).colorScheme.primary,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 15,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              _SenderInfoCard(
-                isSwahili: isSw,
-                organization: org,
-                onOpenProfile: () async {
-                  await showInvoiceBrandingSheet(context);
-                  if (mounted) {
-                    setState(() => _prefilledFromOrg = false);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _notesController,
-                maxLines: 2,
-                style: TextStyle(
-                  color: textPrimary,
-                  fontWeight: FontWeight.w500,
-                ),
-                decoration: InputDecoration(
-                  labelText: loc.invoiceNotes,
-                  hintText: isSw
-                      ? 'Maelezo ya ziada kwa ankara hii (hiari)...'
-                      : 'Optional note for this invoice...',
-                ),
-              ),
-            ],
-
-            if (_step == 3) ...[
-              _ReviewCard(
-                isSwahili: isSw,
-                organization: org ?? const Organization(),
-                draftInvoice: _buildDraftPreviewInvoice(org),
-                onEditCustomer: () => setState(() => _step = 0),
-                onEditItems: () => setState(() => _step = 1),
-                onEditPayment: () => setState(() => _step = 2),
-                onConfigureBranding: () async {
-                  await showInvoiceBrandingSheet(context);
-                  if (mounted) {
-                    setState(() => _prefilledFromOrg = false);
-                  }
-                },
-              ),
-            ],
-
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: AppColors.error)),
-            ],
-          ],
-        ),
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: AppColors.resolveCardBackground(context),
-          border: Border(
-            top: BorderSide(
-              color: AppColors.resolveBorder(context),
-            ),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(
-                alpha: Theme.of(context).brightness == Brightness.dark
-                    ? 0.25
-                    : 0.05,
-              ),
-              blurRadius: 8,
-              offset: const Offset(0, -2),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Row(
-              children: [
-                if (_step > 0)
-                  OutlinedButton(
-                    onPressed: _saving ? null : () => setState(() => _step--),
-                    child: Text(isSw ? 'Rudi' : 'Back'),
-                  ),
-                if (_step > 0) const SizedBox(width: 12),
-                Expanded(
-                  child: SizedBox(
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: _step < 3
-                          ? (_canContinue ? () => setState(() => _step++) : null)
-                          : (_canSave ? _save : null),
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Icon(
-                              _step < 3
-                                  ? Icons.arrow_forward
-                                  : Icons.check_circle_outline,
-                            ),
-                      label: Text(
-                        _step < 2
-                            ? (isSw ? 'Endelea' : 'Continue')
-                            : _step == 2
-                                ? (isSw ? 'Kagua Ankara' : 'Review invoice')
-                                : loc.invoiceSave,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
                     ),
                   ),
                 ),
               ],
+              if (_step == 1) ...[
+                // 4. Itemised Line Items Section
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _SectionHeader(
+                      icon: Icons.format_list_numbered_outlined,
+                      title: isSw
+                          ? '3. Bidhaa au Huduma (Line Items)'
+                          : '3. Itemised Products / Services',
+                    ),
+                    TextButton.icon(
+                      onPressed: _pickFromCatalogForNewLine,
+                      icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                      label: Text(isSw ? 'Chagua Katalogi' : 'From Catalog'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                for (var i = 0; i < _lines.length; i++)
+                  _LineCard(
+                    index: i,
+                    inputs: _lines[i],
+                    currency: _currency,
+                    unitsOfMeasure: _unitsOfMeasure,
+                    canRemove: _lines.length > 1,
+                    isSwahili: isSw,
+                    onChanged: () => setState(() {}),
+                    onUnitPriceChanged: () {
+                      final line = _lines[i];
+                      line.baseUnitPrice = line.parsedUnitPrice * _exchangeRate;
+                      setState(() {});
+                    },
+                    onPickCatalog: () => _pickProductForLine(_lines[i]),
+                    onRemove: () {
+                      setState(() {
+                        final removed = _lines.removeAt(i);
+                        removed.dispose();
+                      });
+                    },
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: () => setState(() => _lines.add(_LineInputs())),
+                    icon: const Icon(Icons.add),
+                    label: Text(loc.invoiceAddLine),
+                  ),
+                ),
+              ],
+              if (_step == 2) ...[
+                // 5. Financial Summary & Initial Deposit Card
+                Card(
+                  elevation: isDark ? 0 : 0.5,
+                  color: cardBg,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: borderColor),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _SectionHeader(
+                          icon: Icons.calculate_outlined,
+                          title: isSw
+                              ? '4. Muhtasari wa Fedha & Malipo ya Awali'
+                              : '4. Financial Summary & Deposit',
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              isSw ? 'Jumla Ndogo (Subtotal)' : 'Subtotal',
+                              style: TextStyle(
+                                color: textSecondary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            Text(
+                              formatMoney(_subtotal, symbol: _currency),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _invoiceDiscountController,
+                          style: TextStyle(
+                            color: textPrimary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) {
+                            _baseInvoiceDiscount =
+                                _invoiceDiscount * _exchangeRate;
+                            setState(() {});
+                          },
+                          decoration: InputDecoration(
+                            labelText: isSw
+                                ? 'Punguzo la Ankara ($_currency)'
+                                : 'Invoice Discount ($_currency - Optional)',
+                            prefixIcon:
+                                const Icon(Icons.discount_outlined, size: 18),
+                          ),
+                        ),
+                        if (_totalTax > 0) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                isSw ? 'VAT (Kodi ya Ongezeko)' : 'VAT Amount',
+                                style: const TextStyle(
+                                  color: Color(0xFF2563EB),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                formatMoney(_totalTax, symbol: _currency),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF2563EB),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        const Divider(height: 20),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              loc.invoiceTotal,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: textPrimary,
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  formatMoney(_totalAmount, symbol: _currency),
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: textPrimary,
+                                  ),
+                                ),
+                                if (_currency != _baseCurrency)
+                                  Text(
+                                    loc.invoiceBaseEquivalent(
+                                      formatMoney(
+                                        _totalAmount * _exchangeRate,
+                                        symbol: _baseCurrency,
+                                      ),
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: textSecondary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            isSw
+                                ? 'Weka Malipo ya Awali / Advance (Deposit)'
+                                : 'Record Initial Deposit / Advance Paid',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: textPrimary,
+                            ),
+                          ),
+                          value: _hasInitialDeposit,
+                          onChanged: (val) =>
+                              setState(() => _hasInitialDeposit = val),
+                        ),
+                        if (_hasInitialDeposit) ...[
+                          const SizedBox(height: 8),
+                          for (var i = 0;
+                              i < _initialPaymentEntries.length;
+                              i++) ...[
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              margin: const EdgeInsets.only(bottom: 8),
+                              decoration: BoxDecoration(
+                                color:
+                                    AppColors.resolveSurfaceSecondary(context),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        isSw
+                                            ? 'Njia ya Malipo #${i + 1}'
+                                            : 'Payment Entry #${i + 1}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                      if (_initialPaymentEntries.length > 1)
+                                        InkWell(
+                                          onTap: () {
+                                            setState(() {
+                                              final removed =
+                                                  _initialPaymentEntries
+                                                      .removeAt(i);
+                                              removed.dispose();
+                                            });
+                                          },
+                                          borderRadius:
+                                              BorderRadius.circular(16),
+                                          child: const Padding(
+                                            padding: EdgeInsets.all(4),
+                                            child: Icon(
+                                              Icons.close,
+                                              size: 16,
+                                              color: AppColors.error,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 3,
+                                        child: TextField(
+                                          controller: _initialPaymentEntries[i]
+                                              .amountController,
+                                          style: TextStyle(
+                                            color: textPrimary,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(decimal: true),
+                                          onChanged: (_) {
+                                            final entry =
+                                                _initialPaymentEntries[i];
+                                            entry.baseAmount =
+                                                entry.amount * _exchangeRate;
+                                            setState(() {});
+                                          },
+                                          decoration: InputDecoration(
+                                            labelText: isSw
+                                                ? 'Kiasi ($_currency)'
+                                                : 'Amount ($_currency)',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        flex: 3,
+                                        child: DropdownButtonFormField<String>(
+                                          initialValue:
+                                              _initialPaymentEntries[i].method,
+                                          isExpanded: true,
+                                          dropdownColor: cardBg,
+                                          style: TextStyle(
+                                            color: textPrimary,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                          decoration: InputDecoration(
+                                            labelText: loc.invoicePaymentMethod,
+                                            isDense: true,
+                                          ),
+                                          items: [
+                                            for (final method
+                                                in _paymentMethods)
+                                              DropdownMenuItem(
+                                                value: method,
+                                                child: Text(
+                                                  method,
+                                                  style: TextStyle(
+                                                      color: textPrimary),
+                                                ),
+                                              ),
+                                          ],
+                                          onChanged: (val) {
+                                            if (val != null) {
+                                              setState(() =>
+                                                  _initialPaymentEntries[i]
+                                                      .method = val);
+                                            }
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _initialPaymentEntries[i]
+                                        .referenceController,
+                                    style: TextStyle(
+                                      color: textPrimary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: InputDecoration(
+                                      labelText: loc.invoicePaymentReference,
+                                      hintText: isSw
+                                          ? 'Namba ya Kumbukumbu / Muamala'
+                                          : 'Tx / Receipt / Ref No',
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                setState(() {
+                                  _initialPaymentEntries.add(
+                                    _InitialPaymentEntry(
+                                      method: _paymentMethods.first,
+                                    ),
+                                  );
+                                });
+                              },
+                              icon: const Icon(Icons.add, size: 16),
+                              label: Text(
+                                isSw
+                                    ? 'Ongeza Njia Nyingine (Split Deposit)'
+                                    : 'Add Another Payment (Split Deposit)',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ),
+                          if (_initialPaymentEntries.length > 1) ...[
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  isSw
+                                      ? 'Jumla ya Amana / Advance:'
+                                      : 'Total Deposit Paid:',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                                Text(
+                                  formatMoney(_initialPaid, symbol: _currency),
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? const Color(0xFF1E293B)
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .primary
+                                    .withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: isDark
+                                  ? const Color(0xFF334155)
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .primary
+                                      .withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                isSw ? 'SALIO LA KULIPWA' : 'BALANCE DUE',
+                                style: TextStyle(
+                                  color: isDark
+                                      ? const Color(0xFF93C5FD)
+                                      : Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Text(
+                                formatMoney(_balanceDue, symbol: _currency),
+                                style: TextStyle(
+                                  color: isDark
+                                      ? Colors.white
+                                      : Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                _SenderInfoCard(
+                  isSwahili: isSw,
+                  organization: org,
+                  onOpenProfile: () async {
+                    await showInvoiceBrandingSheet(context);
+                    if (mounted) {
+                      setState(() => _prefilledFromOrg = false);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _notesController,
+                  maxLines: 2,
+                  style: TextStyle(
+                    color: textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: loc.invoiceNotes,
+                    hintText: isSw
+                        ? 'Maelezo ya ziada kwa ankara hii (hiari)...'
+                        : 'Optional note for this invoice...',
+                  ),
+                ),
+              ],
+              if (_step == 3) ...[
+                _ReviewCard(
+                  isSwahili: isSw,
+                  organization: org ?? const Organization(),
+                  draftInvoice: _buildDraftPreviewInvoice(org),
+                  onEditCustomer: () => setState(() => _step = 0),
+                  onEditItems: () => setState(() => _step = 1),
+                  onEditPayment: () => setState(() => _step = 2),
+                  onConfigureBranding: () async {
+                    await showInvoiceBrandingSheet(context);
+                    if (mounted) {
+                      setState(() => _prefilledFromOrg = false);
+                    }
+                  },
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: const TextStyle(color: AppColors.error)),
+              ],
+            ],
+          ),
+        ),
+        bottomNavigationBar: Container(
+          decoration: BoxDecoration(
+            color: AppColors.resolveCardBackground(context),
+            border: Border(
+              top: BorderSide(
+                color: AppColors.resolveBorder(context),
+              ),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: Theme.of(context).brightness == Brightness.dark
+                      ? 0.25
+                      : 0.05,
+                ),
+                blurRadius: 8,
+                offset: const Offset(0, -2),
+              ),
+            ],
+          ),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Row(
+                children: [
+                  if (_step > 0)
+                    OutlinedButton(
+                      onPressed: _saving ? null : () => setState(() => _step--),
+                      child: Text(isSw ? 'Rudi' : 'Back'),
+                    ),
+                  if (_step > 0) const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: FilledButton.icon(
+                        onPressed: _step < 3
+                            ? (_canContinue
+                                ? () => setState(() => _step++)
+                                : null)
+                            : (_canSave ? _save : null),
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Icon(
+                                _step < 3
+                                    ? Icons.arrow_forward
+                                    : Icons.check_circle_outline,
+                              ),
+                        label: Text(
+                          _step < 2
+                              ? (isSw ? 'Endelea' : 'Continue')
+                              : _step == 2
+                                  ? (isSw ? 'Kagua Ankara' : 'Review invoice')
+                                  : loc.invoiceSave,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 
   Future<void> _pickIssueDate() async {
     final now = DateTime.now();
@@ -1468,12 +1736,13 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
     if (!mounted) return;
 
     final updatedState = ref.read(productsControllerProvider);
-    final availableProducts = updatedState is ProductsLoaded
-        ? updatedState.items
-        : items;
-    final availablePrices = updatedState is ProductsLoaded
-        ? updatedState.prices
-        : prices;
+    final availableProducts =
+        updatedState is ProductsLoaded ? updatedState.items : items;
+    final availablePrices =
+        updatedState is ProductsLoaded ? updatedState.prices : prices;
+
+    final nativePrices = await _loadNativeCurrencyPrices(_currency);
+    if (!mounted) return;
 
     final selected = await showModalBottomSheet<Product>(
       context: context,
@@ -1482,18 +1751,32 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
       builder: (sheetCtx) => _CatalogPickerSheet(
         products: availableProducts,
         prices: availablePrices,
+        nativeCurrencyPrices: nativePrices,
+        currency: _currency,
+        baseCurrency: _baseCurrency,
+        exchangeRate: _exchangeRate,
       ),
     );
 
     if (selected != null && mounted) {
-      final price =
-          availablePrices[selected.id] ?? selected.costPrice ?? 0;
+      final basePrice = availablePrices[selected.id] ?? selected.costPrice ?? 0;
+      final nativePrice = nativePrices[selected.id];
+      final effectivePrice = (nativePrice != null && nativePrice > 0)
+          ? nativePrice
+          : (_currency == _baseCurrency
+              ? basePrice
+              : roundToCurrency(basePrice / _exchangeRate, _currency));
+
       setState(() {
         line.productId = selected.id;
         line.sku = selected.sku;
         line.description.text = selected.name;
-        if (price > 0) {
-          line.unitPrice.text = price.toStringAsFixed(0);
+        line.baseUnitPrice = basePrice > 0
+            ? basePrice
+            : (effectivePrice > 0 ? effectivePrice * _exchangeRate : null);
+        if (effectivePrice > 0) {
+          line.unitPrice.text =
+              CurrencyRegistry.formatInputValue(effectivePrice, _currency);
         }
         line.unitOfMeasure =
             selected.productType == ProductType.service ? 'Service' : 'Pcs';
@@ -1542,17 +1825,29 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
     }
 
     final orgState = ref.read(settingsControllerProvider);
-    final tplConfig =
-        ref.read(documentTemplateControllerProvider).currentInvoiceConfiguration;
+    final tplConfig = ref
+        .read(documentTemplateControllerProvider)
+        .currentInvoiceConfiguration;
     final orgPrefix =
         orgState is SettingsLoaded ? orgState.organization.invoicePrefix : null;
     final prefix = (orgPrefix != null && orgPrefix.trim().isNotEmpty)
         ? orgPrefix
         : tplConfig.invoicePrefix;
 
+    if (_currency != _baseCurrency && _exchangeRate > 0) {
+      await ref.read(exchangeRateServiceProvider).rememberPairRate(
+            fromCurrency: _currency,
+            toCurrency: _baseCurrency,
+            rate: _exchangeRate,
+          );
+    }
+
     final invoice = await ref.read(invoicesControllerProvider.notifier).create(
           id: _invoiceId,
           lines: drafts,
+          currency: _currency,
+          exchangeRate: _exchangeRate,
+          baseCurrency: _baseCurrency,
           documentTitle: _documentTitle,
           referenceNumber: _referenceController.text,
           paymentTerms: _paymentTerms,
@@ -1604,6 +1899,140 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
     }
   }
 
+  Widget _buildCurrencyCardContent({
+    required BuildContext context,
+    required bool isSw,
+    required Color textPrimary,
+    required Color textSecondary,
+    required Color cardBg,
+  }) {
+    final loc = context.loc;
+    final availableCodes = <String>[
+      for (final preset in CurrencyRegistry.presets) preset.code,
+      ..._customCurrencies,
+    ];
+    if (!availableCodes.contains(_currency)) {
+      availableCodes.add(_currency);
+    }
+
+    final sourceLabel = switch (_rateSource) {
+      'live' => isSw ? 'Kiwango cha sasa' : 'Live rate',
+      'cache' => isSw ? 'Kimehifadhiwa' : 'Cached rate',
+      'remembered' => isSw ? 'Kilichotumika mwisho' : 'Last used',
+      'manual' => isSw ? 'Kimewekwa nawe' : 'Custom rate',
+      'fallback' => isSw ? 'Kiwango cha msingi' : 'Offline baseline',
+      _ => '',
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _currency,
+          isExpanded: true,
+          dropdownColor: cardBg,
+          style: TextStyle(
+            color: textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+          decoration: InputDecoration(
+            labelText: loc.invoiceCurrency,
+            prefixIcon: const Icon(Icons.currency_exchange, size: 18),
+          ),
+          items: [
+            for (final code in availableCodes)
+              DropdownMenuItem<String>(
+                value: code,
+                child: () {
+                  final info = CurrencyRegistry.find(code);
+                  final label = CurrencyRegistry.isKnownCode(code)
+                      ? '${info.code} — ${isSw ? info.nameSw : info.nameEn}'
+                      : info.code;
+                  return Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: textPrimary),
+                  );
+                }(),
+              ),
+            DropdownMenuItem<String>(
+              value: '__CUSTOM__',
+              child: Text(
+                isSw
+                    ? '+ Sarafu Nyingine (ISO code)...'
+                    : '+ Other Currency (ISO code)...',
+                style: const TextStyle(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+          onChanged: (val) {
+            if (val == null) return;
+            if (val == '__CUSTOM__') {
+              _promptCustomCurrency();
+              return;
+            }
+            _onCurrencySelected(val);
+          },
+        ),
+        if (_currency != _baseCurrency) ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _exchangeRateController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: TextStyle(
+              color: textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+            onChanged: (raw) {
+              final parsed = double.tryParse(raw.trim());
+              if (parsed != null && parsed > 0) {
+                _applyCurrencyAndRate(
+                  _currency,
+                  parsed,
+                  'manual',
+                  updateControllerText: false,
+                );
+              }
+            },
+            decoration: InputDecoration(
+              labelText:
+                  '${loc.invoiceExchangeRate} (1 $_currency = ? $_baseCurrency)',
+              helperText: sourceLabel.isNotEmpty
+                  ? '$sourceLabel • 1 $_currency = ${ExchangeRateService.formatRateDisplay(_exchangeRate)} $_baseCurrency'
+                  : loc.invoiceRateHelper(_currency, _baseCurrency),
+              helperStyle: TextStyle(color: textSecondary, fontSize: 11.5),
+              prefixText: '1 $_currency = ',
+              suffixText: ' $_baseCurrency',
+              suffixIcon: _loadingRate
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : IconButton(
+                      icon: const Icon(Icons.sync, size: 18),
+                      tooltip: isSw
+                          ? 'Vuta kiwango cha sasa'
+                          : 'Fetch live market rate',
+                      onPressed: () => _onCurrencySelected(
+                        _currency,
+                        preferMarketRate: true,
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   static String _isoDate(DateTime value) =>
       '${value.year}-${value.month.toString().padLeft(2, '0')}-'
       '${value.day.toString().padLeft(2, '0')}';
@@ -1639,6 +2068,8 @@ class _LineInputs {
   String? productId;
   String? sku;
   String unitOfMeasure = 'Pcs';
+  double? baseUnitPrice;
+  double? baseDiscount;
   final description = TextEditingController();
   final quantity = TextEditingController(text: '1');
   final unitPrice = TextEditingController();
@@ -1676,6 +2107,7 @@ class _InitialPaymentEntry {
         referenceController = TextEditingController(text: referenceText ?? '');
 
   String method;
+  double? baseAmount;
   final TextEditingController amountController;
   final TextEditingController referenceController;
 
@@ -1695,20 +2127,24 @@ class _LineCard extends StatelessWidget {
   const _LineCard({
     required this.index,
     required this.inputs,
+    required this.currency,
     required this.unitsOfMeasure,
     required this.canRemove,
     required this.isSwahili,
     required this.onChanged,
+    required this.onUnitPriceChanged,
     required this.onPickCatalog,
     required this.onRemove,
   });
 
   final int index;
   final _LineInputs inputs;
+  final String currency;
   final List<String> unitsOfMeasure;
   final bool canRemove;
   final bool isSwahili;
   final VoidCallback onChanged;
+  final VoidCallback onUnitPriceChanged;
   final VoidCallback onPickCatalog;
   final VoidCallback onRemove;
 
@@ -1844,15 +2280,16 @@ class _LineCard extends StatelessWidget {
                   flex: 3,
                   child: TextField(
                     controller: inputs.unitPrice,
-                    onChanged: (_) => onChanged(),
+                    onChanged: (_) => onUnitPriceChanged(),
                     style: TextStyle(
                       color: textPrimary,
                       fontWeight: FontWeight.w500,
                     ),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
-                    decoration:
-                        InputDecoration(labelText: loc.invoiceLineUnitPrice),
+                    decoration: InputDecoration(
+                      labelText: '${loc.invoiceLineUnitPrice} ($currency)',
+                    ),
                   ),
                 ),
               ],
@@ -1861,7 +2298,7 @@ class _LineCard extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: Text(
-                '${isSwahili ? "Jumla ya Mstari" : "Line Total"}: ${formatMoney(inputs.lineTotal)}',
+                '${isSwahili ? "Jumla ya Mstari" : "Line Total"}: ${formatMoney(inputs.lineTotal, symbol: currency)}',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -1880,10 +2317,18 @@ class _CatalogPickerSheet extends StatefulWidget {
   const _CatalogPickerSheet({
     required this.products,
     required this.prices,
+    required this.nativeCurrencyPrices,
+    required this.currency,
+    required this.baseCurrency,
+    required this.exchangeRate,
   });
 
   final List<Product> products;
   final Map<String, double> prices;
+  final Map<String, double> nativeCurrencyPrices;
+  final String currency;
+  final String baseCurrency;
+  final double exchangeRate;
 
   @override
   State<_CatalogPickerSheet> createState() => _CatalogPickerSheetState();
@@ -1919,9 +2364,7 @@ class _CatalogPickerSheetState extends State<_CatalogPickerSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                isSw
-                    ? 'Chagua Bidhaa au Huduma'
-                    : 'Select Product or Service',
+                isSw ? 'Chagua Bidhaa au Huduma' : 'Select Product or Service',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -1959,9 +2402,36 @@ class _CatalogPickerSheetState extends State<_CatalogPickerSheet> {
                         separatorBuilder: (_, __) => const Divider(height: 1),
                         itemBuilder: (context, index) {
                           final product = filtered[index];
-                          final price = widget.prices[product.id] ??
+                          final basePrice = widget.prices[product.id] ??
                               product.costPrice ??
                               0;
+                          final nativePrice =
+                              widget.nativeCurrencyPrices[product.id];
+                          final isConverted = nativePrice == null &&
+                              widget.currency != widget.baseCurrency &&
+                              basePrice > 0 &&
+                              widget.exchangeRate > 0;
+                          final displayPrice =
+                              (nativePrice != null && nativePrice > 0)
+                                  ? nativePrice
+                                  : (isConverted
+                                      ? roundToCurrency(
+                                          basePrice / widget.exchangeRate,
+                                          widget.currency,
+                                        )
+                                      : basePrice);
+
+                          final subtitleParts = <String>[
+                            if (product.sku != null) 'SKU: ${product.sku}',
+                            if (isConverted)
+                              context.loc.invoiceConvertedFromBase(
+                                formatMoney(
+                                  basePrice,
+                                  symbol: widget.baseCurrency,
+                                ),
+                              ),
+                          ];
+
                           return ListTile(
                             title: Text(
                               product.name,
@@ -1970,14 +2440,17 @@ class _CatalogPickerSheetState extends State<_CatalogPickerSheet> {
                                 color: textPrimary,
                               ),
                             ),
-                            subtitle: product.sku != null
+                            subtitle: subtitleParts.isNotEmpty
                                 ? Text(
-                                    'SKU: ${product.sku}',
+                                    subtitleParts.join(' • '),
                                     style: TextStyle(color: textSecondary),
                                   )
                                 : null,
                             trailing: Text(
-                              formatMoney(price),
+                              formatMoney(
+                                displayPrice,
+                                symbol: widget.currency,
+                              ),
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 color: textPrimary,
@@ -2023,9 +2496,8 @@ class _WizardStepper extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     radius: 13,
-                    backgroundColor: i <= step
-                        ? primary
-                        : AppColors.resolveBorder(context),
+                    backgroundColor:
+                        i <= step ? primary : AppColors.resolveBorder(context),
                     child: i < step
                         ? const Icon(Icons.check, size: 16, color: Colors.white)
                         : Text(

@@ -3212,4 +3212,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get invoicePrefixCustom => 'Custom Code';
+
+  @override
+  String get invoiceCurrency => 'Currency';
+
+  @override
+  String get invoiceExchangeRate => 'Exchange rate';
+
+  @override
+  String invoiceRateHelper(String invoiceCurrency, String baseCurrency) {
+    return '1 $invoiceCurrency = ? $baseCurrency';
+  }
+
+  @override
+  String invoiceConvertedFromBase(String baseAmount) {
+    return 'Base: $baseAmount';
+  }
+
+  @override
+  String invoiceBaseEquivalent(String baseAmount) {
+    return '≈ $baseAmount';
+  }
 }

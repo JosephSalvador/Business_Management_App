@@ -162,6 +162,10 @@ class FakeProductRepository implements ProductRepository {
   }
 
   @override
+  Future<List<PriceList>> priceLists() async =>
+      defaultPriceListRow != null ? [defaultPriceListRow!] : const [];
+
+  @override
   Future<PriceList?> defaultPriceList() async => defaultPriceListRow;
 
   @override

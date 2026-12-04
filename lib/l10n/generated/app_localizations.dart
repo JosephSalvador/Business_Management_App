@@ -5962,6 +5962,11 @@ abstract class AppLocalizations {
   String get invoicePrefixStandard;
   String get invoicePrefixCustomer;
   String get invoicePrefixCustom;
+  String get invoiceCurrency;
+  String get invoiceExchangeRate;
+  String invoiceRateHelper(String invoiceCurrency, String baseCurrency);
+  String invoiceConvertedFromBase(String baseAmount);
+  String invoiceBaseEquivalent(String baseAmount);
 }
 
 class _AppLocalizationsDelegate

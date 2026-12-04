@@ -3222,4 +3222,25 @@ class AppLocalizationsSw extends AppLocalizations {
 
   @override
   String get invoicePrefixCustom => 'Herufi Maalum';
+
+  @override
+  String get invoiceCurrency => 'Sarafu';
+
+  @override
+  String get invoiceExchangeRate => 'Kiwango cha kubadili';
+
+  @override
+  String invoiceRateHelper(String invoiceCurrency, String baseCurrency) {
+    return '1 $invoiceCurrency = ? $baseCurrency';
+  }
+
+  @override
+  String invoiceConvertedFromBase(String baseAmount) {
+    return 'Msingi: $baseAmount';
+  }
+
+  @override
+  String invoiceBaseEquivalent(String baseAmount) {
+    return '≈ $baseAmount';
+  }
 }

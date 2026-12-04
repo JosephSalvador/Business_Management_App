@@ -273,6 +273,7 @@ app.MapFeatureFlagEndpoints();
 app.MapBillingEndpoints();
 app.MapCapabilitiesEndpoints();
 app.MapInvoiceEndpoints();
+app.MapCurrencyEndpoints();
 app.MapDeliveryNoteEndpoints();
 app.MapDocumentTemplateEndpoints();
 app.MapNotificationEndpoints();

@@ -1232,5 +1232,26 @@
   "invoicePrefixSubtitle": "Customize the prefix code before invoice numbers (e.g. INV-2026-0001)",
   "invoicePrefixStandard": "Standard (INV)",
   "invoicePrefixCustomer": "Customer Invoice (CINV)",
-  "invoicePrefixCustom": "Custom Code"
+  "invoicePrefixCustom": "Custom Code",
+  "invoiceCurrency": "Currency",
+  "invoiceExchangeRate": "Exchange rate",
+  "invoiceRateHelper": "1 {invoiceCurrency} = ? {baseCurrency}",
+  "@invoiceRateHelper": {
+    "placeholders": {
+      "invoiceCurrency": { "type": "String" },
+      "baseCurrency": { "type": "String" }
+    }
+  },
+  "invoiceConvertedFromBase": "Base: {baseAmount}",
+  "@invoiceConvertedFromBase": {
+    "placeholders": {
+      "baseAmount": { "type": "String" }
+    }
+  },
+  "invoiceBaseEquivalent": "≈ {baseAmount}",
+  "@invoiceBaseEquivalent": {
+    "placeholders": {
+      "baseAmount": { "type": "String" }
+    }
+  }
 }

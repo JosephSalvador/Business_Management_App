@@ -164,6 +164,9 @@ class CustomerInvoice {
     this.customerId,
     this.customerName,
     this.currency = 'TZS',
+    this.exchangeRate = 1.0,
+    this.baseCurrency,
+    double? baseTotalAmount,
     required this.issueDate,
     this.dueDate,
     this.notes,
@@ -193,7 +196,8 @@ class CustomerInvoice {
     this.authorizedSignatoryTitle,
     this.isSynced = true,
     this.verificationToken,
-  }) : number = number ?? invoiceNumber ?? '';
+  })  : number = number ?? invoiceNumber ?? '',
+        _baseTotalAmount = baseTotalAmount;
 
   final String id;
   final String number;
@@ -209,6 +213,9 @@ class CustomerInvoice {
   final String? customerTin;
   final String? customerVrn;
   final String currency;
+  final double exchangeRate;
+  final String? baseCurrency;
+  final double? _baseTotalAmount;
   final DateTime issueDate;
   final DateTime? dueDate;
   final String? notes;
@@ -229,6 +236,18 @@ class CustomerInvoice {
   final List<CustomerInvoicePayment> payments;
   final bool isSynced;
   final String? verificationToken;
+
+  double get baseTotalAmount =>
+      _baseTotalAmount ?? (totalAmount * exchangeRate);
+
+  double get baseAmountPaid => amountPaid * exchangeRate;
+
+  double get baseBalanceDue => balanceDue * exchangeRate;
+
+  bool get isForeignCurrency =>
+      baseCurrency != null &&
+      baseCurrency!.trim().isNotEmpty &&
+      baseCurrency!.trim().toUpperCase() != currency.trim().toUpperCase();
 
   String get effectiveVerificationToken {
     if (verificationToken != null && verificationToken!.trim().isNotEmpty) {
@@ -263,8 +282,7 @@ class CustomerInvoice {
       documentTitle.toUpperCase().contains('TAX') ||
       documentTitle.toUpperCase().contains('KODI');
 
-  bool get isProforma =>
-      documentTitle.toUpperCase().contains('PROFORMA');
+  bool get isProforma => documentTitle.toUpperCase().contains('PROFORMA');
 
   bool get canTakePayment => status.isOpen && balanceDue > 0;
 
@@ -291,6 +309,9 @@ class CustomerInvoice {
         documentTitle: documentTitle,
         referenceNumber: referenceNumber,
         currency: currency,
+        exchangeRate: exchangeRate,
+        baseCurrency: baseCurrency,
+        baseTotalAmount: baseTotalAmount,
         isSynced: isSynced,
         verificationToken: effectiveVerificationToken,
         customerVrn: customerVrn,
@@ -310,6 +331,10 @@ class CustomerInvoice {
     String? customerAddress,
     String? customerTin,
     String? customerVrn,
+    String? currency,
+    double? exchangeRate,
+    String? baseCurrency,
+    double? baseTotalAmount,
     DateTime? issueDate,
     DateTime? dueDate,
     String? notes,
@@ -345,7 +370,10 @@ class CustomerInvoice {
         customerAddress: customerAddress ?? this.customerAddress,
         customerTin: customerTin ?? this.customerTin,
         customerVrn: customerVrn ?? this.customerVrn,
-        currency: currency,
+        currency: currency ?? this.currency,
+        exchangeRate: exchangeRate ?? this.exchangeRate,
+        baseCurrency: baseCurrency ?? this.baseCurrency,
+        baseTotalAmount: baseTotalAmount ?? _baseTotalAmount,
         issueDate: issueDate ?? this.issueDate,
         dueDate: dueDate ?? this.dueDate,
         notes: notes ?? this.notes,
@@ -385,6 +413,9 @@ class CustomerInvoice {
         'customerTin': customerTin,
         'customerVrn': customerVrn,
         'currency': currency,
+        'exchangeRate': exchangeRate,
+        if (baseCurrency != null) 'baseCurrency': baseCurrency,
+        'baseTotalAmount': baseTotalAmount,
         'issueDate': issueDate.toIso8601String(),
         'dueDate': dueDate?.toIso8601String(),
         'notes': notes,
@@ -450,6 +481,9 @@ class CustomerInvoice {
       customerTin: _optionalString(json, 'customerTin'),
       customerVrn: _optionalString(json, 'customerVrn'),
       currency: _optionalString(json, 'currency') ?? 'TZS',
+      exchangeRate: _optionalDouble(json, 'exchangeRate') ?? 1.0,
+      baseCurrency: _optionalString(json, 'baseCurrency'),
+      baseTotalAmount: _optionalDouble(json, 'baseTotalAmount'),
       issueDate: issueDate,
       dueDate: _optionalDateTime(json, 'dueDate'),
       notes: _optionalString(json, 'notes'),
@@ -496,16 +530,34 @@ class CustomerInvoiceSummary {
     this.documentTitle = 'INVOICE',
     this.referenceNumber,
     this.currency = 'TZS',
+    this.exchangeRate = 1.0,
+    this.baseCurrency,
+    double? baseTotalAmount,
     this.isSynced = true,
     this.verificationToken,
     this.customerVrn,
-  });
+  }) : _baseTotalAmount = baseTotalAmount;
 
   final String id;
   final String number;
   final String documentTitle;
   final String? referenceNumber;
   final String currency;
+  final double exchangeRate;
+  final String? baseCurrency;
+  final double? _baseTotalAmount;
+
+  double get baseTotalAmount =>
+      _baseTotalAmount ?? (totalAmount * exchangeRate);
+
+  double get baseAmountPaid => amountPaid * exchangeRate;
+
+  double get baseBalanceDue => balanceDue * exchangeRate;
+
+  bool get isForeignCurrency =>
+      baseCurrency != null &&
+      baseCurrency!.trim().isNotEmpty &&
+      baseCurrency!.trim().toUpperCase() != currency.trim().toUpperCase();
   final String? customerId;
   final String? customerName;
   final String? customerVrn;
@@ -522,8 +574,7 @@ class CustomerInvoiceSummary {
       documentTitle.toUpperCase().contains('TAX') ||
       documentTitle.toUpperCase().contains('KODI');
 
-  bool get isProforma =>
-      documentTitle.toUpperCase().contains('PROFORMA');
+  bool get isProforma => documentTitle.toUpperCase().contains('PROFORMA');
 
   String get effectiveVerificationToken {
     if (verificationToken != null && verificationToken!.trim().isNotEmpty) {
@@ -567,6 +618,9 @@ class CustomerInvoiceSummary {
       documentTitle: _optionalString(json, 'documentTitle') ?? 'INVOICE',
       referenceNumber: _optionalString(json, 'referenceNumber'),
       currency: _optionalString(json, 'currency') ?? 'TZS',
+      exchangeRate: _optionalDouble(json, 'exchangeRate') ?? 1.0,
+      baseCurrency: _optionalString(json, 'baseCurrency'),
+      baseTotalAmount: _optionalDouble(json, 'baseTotalAmount'),
       customerId: _optionalString(json, 'customerId'),
       customerName: _optionalString(json, 'customerName'),
       status: InvoiceStatus.fromCode(json['status']),
@@ -587,6 +641,9 @@ class CustomerInvoiceSummary {
         'documentTitle': documentTitle,
         'referenceNumber': referenceNumber,
         'currency': currency,
+        'exchangeRate': exchangeRate,
+        if (baseCurrency != null) 'baseCurrency': baseCurrency,
+        'baseTotalAmount': baseTotalAmount,
         'customerId': customerId,
         'customerName': customerName,
         'customerVrn': customerVrn,

@@ -54,7 +54,10 @@ public sealed record CustomerInvoiceDto(
     string? AuthorizedSignatoryName = null,
     string? AuthorizedSignatoryTitle = null,
     IReadOnlyList<CustomerInvoicePaymentDto>? Payments = null,
-    string? VerificationToken = null);
+    string? VerificationToken = null,
+    decimal ExchangeRate = 1m,
+    string BaseCurrency = "TZS",
+    decimal BaseTotalAmount = 0m);
 
 public sealed record CustomerInvoiceSummaryDto(
     Guid Id,
@@ -71,7 +74,10 @@ public sealed record CustomerInvoiceSummaryDto(
     string DocumentTitle = "INVOICE",
     string? ReferenceNumber = null,
     string Currency = "TZS",
-    string? VerificationToken = null);
+    string? VerificationToken = null,
+    decimal ExchangeRate = 1m,
+    string BaseCurrency = "TZS",
+    decimal BaseTotalAmount = 0m);
 
 public sealed record PublicInvoiceVerificationLineDto(
     Guid Id,
@@ -131,5 +137,8 @@ public sealed record PublicInvoiceVerificationDto(
     IReadOnlyList<CustomerInvoicePaymentDto> Payments,
     PublicInvoiceVerificationTenantDto Organization,
     DateTime VerifiedAtUtc,
-    bool IsAuthentic = true);
+    bool IsAuthentic = true,
+    decimal ExchangeRate = 1m,
+    string BaseCurrency = "TZS",
+    decimal BaseTotalAmount = 0m);
 

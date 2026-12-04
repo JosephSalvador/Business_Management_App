@@ -10,6 +10,7 @@ import '../../../../l10n/loc.dart';
 import '../../../../shared/design_system/app_colors.dart';
 import '../../../../shared/format/money.dart';
 import '../../../../shared/widgets/wave_background/wave_background.dart';
+import '../../data/exchange_rate_service.dart';
 import '../../../settings/application/settings_controller.dart';
 import '../../../settings/data/organization_repository.dart';
 import '../../application/delivery_notes_controller.dart';
@@ -61,7 +62,8 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
     });
   }
 
-  Future<CustomerInvoice?> _run(Future<CustomerInvoice?> Function() action) async {
+  Future<CustomerInvoice?> _run(
+      Future<CustomerInvoice?> Function() action) async {
     if (_working) return null;
     setState(() => _working = true);
     final invoice = await action();
@@ -81,8 +83,9 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
 
   Organization _resolveOrganization() {
     final settingsState = ref.watch(settingsControllerProvider);
-    final tplConfig =
-        ref.watch(documentTemplateControllerProvider).currentInvoiceConfiguration;
+    final tplConfig = ref
+        .watch(documentTemplateControllerProvider)
+        .currentInvoiceConfiguration;
     if (settingsState is SettingsLoaded) {
       if ((settingsState.organization.invoicePrefix == null ||
               settingsState.organization.invoicePrefix!.trim().isEmpty) &&
@@ -107,8 +110,9 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
     if (_sharingPdf) return;
     setState(() => _sharingPdf = true);
     try {
-      final templateConfig =
-          ref.read(documentTemplateControllerProvider).currentInvoiceConfiguration;
+      final templateConfig = ref
+          .read(documentTemplateControllerProvider)
+          .currentInvoiceConfiguration;
       await ref.read(customerInvoicePdfServiceProvider).shareA4Pdf(
             invoice: invoice,
             organization: organization,
@@ -277,6 +281,52 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
             ],
           ),
         ),
+        if (invoice.isForeignCurrency ||
+            (organization.currency != null &&
+                organization.currency!.trim().isNotEmpty &&
+                invoice.currency.toUpperCase() !=
+                    organization.currency!.trim().toUpperCase())) ...[
+          () {
+            final baseCode = (invoice.baseCurrency != null &&
+                    invoice.baseCurrency!.trim().isNotEmpty)
+                ? invoice.baseCurrency!.trim().toUpperCase()
+                : (organization.currency?.trim().toUpperCase() ?? 'TZS');
+            final equivAmount = invoice.exchangeRate > 0
+                ? invoice.baseTotalAmount
+                : invoice.totalAmount;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.resolveBorder(context)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.currency_exchange,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '1 ${invoice.currency} = ${ExchangeRateService.formatRateDisplay(invoice.exchangeRate)} $baseCode  •  ${loc.invoiceBaseEquivalent(formatMoney(equivAmount, symbol: baseCode))}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.resolveTextPrimary(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }(),
+        ],
 
         // Top Action Bar: Share / Print A4 PDF + Preview
         Container(
@@ -379,14 +429,13 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
                         MaterialPageRoute<void>(
                           builder: (_) => InvoicePreviewScreen(
                             documentId: invoice.id,
-                            documentNumber:
-                                invoice.displayNumber(organization.invoicePrefix),
+                            documentNumber: invoice
+                                .displayNumber(organization.invoicePrefix),
                             initialInvoice: invoice,
                           ),
                         ),
                       ),
-                      icon:
-                          const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                      icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
                       label: Text(
                         isSwahili ? 'Hakiki & Chapisha' : 'Preview & Print',
                       ),
@@ -544,7 +593,9 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
                     organization: organization,
                   );
                   if (created != null) {
-                    ref.read(deliveryNotesControllerProvider.notifier).refresh();
+                    ref
+                        .read(deliveryNotesControllerProvider.notifier)
+                        .refresh();
                   }
                 },
                 icon: const Icon(Icons.add_task_outlined, size: 16),
@@ -555,10 +606,11 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
         ),
 
         // Issued Delivery Notes List for this Invoice
-        if (ref.watch(deliveryNotesControllerProvider) is DeliveryNotesLoaded) ...[
+        if (ref.watch(deliveryNotesControllerProvider)
+            is DeliveryNotesLoaded) ...[
           () {
-            final dnLoaded =
-                ref.watch(deliveryNotesControllerProvider) as DeliveryNotesLoaded;
+            final dnLoaded = ref.watch(deliveryNotesControllerProvider)
+                as DeliveryNotesLoaded;
             final invoiceNotes =
                 dnLoaded.items.where((n) => n.invoiceId == invoice.id).toList();
             if (invoiceNotes.isEmpty) return const SizedBox.shrink();
@@ -568,9 +620,8 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
               margin: const EdgeInsets.only(top: 12),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF132220)
-                    : const Color(0xFFF0FDFA),
+                color:
+                    isDark ? const Color(0xFF132220) : const Color(0xFFF0FDFA),
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: const Color(0xFF0D9488).withValues(alpha: 0.3),
@@ -632,9 +683,8 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 8),
                         decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF1E293B)
-                              : Colors.white,
+                          color:
+                              isDark ? const Color(0xFF1E293B) : Colors.white,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: AppColors.resolveBorder(context),
@@ -662,8 +712,8 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
                                         : '${note.itemCount} items • ${DateFormat('dd/MM/yyyy HH:mm').format(note.issueDate)}',
                                     style: TextStyle(
                                       fontSize: 11,
-                                      color:
-                                          AppColors.resolveTextSecondary(context),
+                                      color: AppColors.resolveTextSecondary(
+                                          context),
                                     ),
                                   ),
                                 ],
@@ -753,7 +803,9 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
           onPressed: () => _navigateBackToInvoices(context),
           icon: const Icon(Icons.receipt_long_outlined),
           label: Text(
-            isSwahili ? 'Rudi kwenye Orodha ya Ankara' : 'Back to Invoices List',
+            isSwahili
+                ? 'Rudi kwenye Orodha ya Ankara'
+                : 'Back to Invoices List',
           ),
         ),
       ],
@@ -765,8 +817,12 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
     CustomerInvoice invoice,
     bool isSwahili,
   ) async {
-    final amountController =
-        TextEditingController(text: invoice.balanceDue.toStringAsFixed(0));
+    final amountController = TextEditingController(
+      text: CurrencyRegistry.formatInputValue(
+        invoice.balanceDue,
+        invoice.currency,
+      ),
+    );
     final methodController = TextEditingController(text: 'Bank Transfer');
     final referenceController = TextEditingController();
     final loc = context.loc;
@@ -817,7 +873,7 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
                       decoration: InputDecoration(
                         labelText: loc.invoicePaymentAmount,
                         helperText:
-                            '${loc.invoiceBalance}: ${formatMoney(invoice.balanceDue)}',
+                            '${loc.invoiceBalance}: ${formatMoney(invoice.balanceDue, symbol: invoice.currency)}',
                         helperStyle: TextStyle(
                           color: AppColors.resolveTextSecondary(sheetContext),
                         ),
@@ -1148,7 +1204,8 @@ class _InvoiceDetailPageState extends ConsumerState<InvoiceDetailPage> {
                           );
                           Navigator.of(context).pushReplacement(
                             MaterialPageRoute<void>(
-                              builder: (_) => InvoiceDetailPage(invoiceId: newTaxInvoice.id),
+                              builder: (_) => InvoiceDetailPage(
+                                  invoiceId: newTaxInvoice.id),
                             ),
                           );
                         }

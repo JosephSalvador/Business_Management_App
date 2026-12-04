@@ -392,5 +392,14 @@ documentation, migration, permissions, audit, API, offline, and sync are complet
 - [x] Task 6: Version Bump — Bumped version code to `1.0.0+95` in `pubspec.yaml` and `app_update_service.dart`.
 - [x] Task 7: Commit, Push & Remote CI/CD Staging Build — Push to `feature/invoice-delivery` and trigger remote GitHub Actions workflow `build-clients.yml`.
 
+## Implementation Plan — Multi-Currency Invoicing & Exchange Rate Management (Build 96)
+- [x] Task 1: Shared Currency Registry & Money Formatting — Added `lib/shared/format/currency_registry.dart` and updated `lib/shared/format/money.dart` with ISO-4217 presets (`TZS`, `USD`, `KES`, `UGX`, `RWF`, `BIF`, `EUR`, `GBP`, `ZAR`, `AED`, `CNY`), custom 3-letter codes, and currency-specific decimal precision.
+- [x] Task 2: Backend Multi-Currency Domain, API & EF Core Migration — Extended `CustomerInvoice`, `InvoicingDtos`, `InvoicingCommands`, `InvoicingQueries`, `InvoicingValidators`, `InvoiceEndpoints`, and `BusinessDbContext` with `ExchangeRate`, `BaseCurrency`, and `BaseTotalAmount` snapshots, plus migration `20261204150000_AddInvoiceCurrencyExchangeRate`.
+- [x] Task 3: Live FX Cache & Offline Fallback — Added `IExchangeRateFeedService`, `GetExchangeRatesQuery`, `ExchangeRateFeedService` (`GET /api/v1/currencies/rates`), and frontend `ExchangeRateService` using `OfflineCacheDao` for 12h rate caching, remembered pair overrides, and East African baseline fallback.
+- [x] Task 4: Frontend Invoice Creation, Detail, List, Preview & PDF Parity — Added currency selector, editable exchange rate (`1 [Currency] = X [BaseCurrency]`), native price list priority (`ProductRepository.priceLists`) + FX conversion fallback, drift-free `baseUnitPrice` switching, dual-currency internal views (`≈ TZS ...`), base-currency KPI aggregation, and currency-aware A4/80mm PDF rendering.
+- [x] Task 5: Localization & Unit Tests — Added EN/SW localization keys (`app_en.arb`, `app_sw.arb`, generated l10n), backend tests (`CustomerInvoiceTests.cs`, `ExchangeRateFeedServiceTests.cs`), and Flutter tests (`test/features/invoices/multi_currency_invoicing_test.dart`).
+- [x] Task 6: Version Bump & Staging Deployment — Bumped client version to `1.0.0+96` in `pubspec.yaml` and `app_update_service.dart`, committed, and pushed to `feature/invoice-delivery` to trigger Azure staging API + client staging CI/CD workflows.
+
+
 
 

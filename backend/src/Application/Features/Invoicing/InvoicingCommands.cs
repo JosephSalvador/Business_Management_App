@@ -50,7 +50,10 @@ public static class CustomerInvoiceMappers
             .Select(p => new CustomerInvoicePaymentDto(
                 p.Id, p.Amount, p.Method, p.Reference, p.PaidAtUtc))
             .ToList(),
-        invoice.VerificationToken);
+        invoice.VerificationToken,
+        invoice.ExchangeRate,
+        invoice.BaseCurrency,
+        invoice.BaseTotalAmount);
 
     public static CustomerInvoiceSummaryDto ToSummary(CustomerInvoice invoice) => new(
         invoice.Id,
@@ -67,7 +70,10 @@ public static class CustomerInvoiceMappers
         invoice.DocumentTitle,
         invoice.ReferenceNumber,
         invoice.Currency,
-        invoice.VerificationToken);
+        invoice.VerificationToken,
+        invoice.ExchangeRate,
+        invoice.BaseCurrency,
+        invoice.BaseTotalAmount);
 }
 
 // ── Create Customer Invoice ─────────────────────────────────────────
@@ -111,7 +117,9 @@ public sealed record CreateCustomerInvoiceCommand(
     string? AuthorizedSignatoryTitle = null,
     Guid? Id = null,
     IReadOnlyList<CustomerInvoicePaymentRequest>? InitialPayments = null,
-    string? VerificationToken = null)
+    string? VerificationToken = null,
+    decimal ExchangeRate = 1m,
+    string? BaseCurrency = null)
     : IRequest<Result<CustomerInvoiceDto>>, IRequiresTenantAdvisoryLock;
 
 public sealed record CreateInvoiceCommand(
@@ -139,7 +147,9 @@ public sealed record CreateInvoiceCommand(
     string? AuthorizedSignatoryTitle = null,
     Guid? Id = null,
     IReadOnlyList<CustomerInvoicePaymentRequest>? InitialPayments = null,
-    string? VerificationToken = null)
+    string? VerificationToken = null,
+    decimal ExchangeRate = 1m,
+    string? BaseCurrency = null)
     : IRequest<Result<CustomerInvoiceDto>>, IRequiresTenantAdvisoryLock;
 
 public sealed class CreateInvoiceCommandHandler
@@ -176,7 +186,9 @@ public sealed class CreateInvoiceCommandHandler
             request.AuthorizedSignatoryTitle,
             request.Id,
             request.InitialPayments,
-            request.VerificationToken), cancellationToken);
+            request.VerificationToken,
+            request.ExchangeRate,
+            request.BaseCurrency), cancellationToken);
 }
 
 public sealed class CreateCustomerInvoiceCommandHandler
@@ -185,17 +197,20 @@ public sealed class CreateCustomerInvoiceCommandHandler
     private readonly ITenantContext _tenantContext;
     private readonly ICustomerInvoiceRepository _invoices;
     private readonly ICustomerRepository _customers;
+    private readonly ITenantRepository _tenants;
     private readonly IInvoiceNumberSequenceService _numbers;
 
     public CreateCustomerInvoiceCommandHandler(
         ITenantContext tenantContext,
         ICustomerInvoiceRepository invoices,
         ICustomerRepository customers,
+        ITenantRepository tenants,
         IInvoiceNumberSequenceService numbers)
     {
         _tenantContext = tenantContext;
         _invoices = invoices;
         _customers = customers;
+        _tenants = tenants;
         _numbers = numbers;
     }
 
@@ -260,6 +275,15 @@ public sealed class CreateCustomerInvoiceCommandHandler
         var number = await _numbers.NextAsync(
             tenantId, DocumentKind.CustomerInvoice, command.IssueDate ?? now, cancellationToken);
 
+        var resolvedBaseCurrency = command.BaseCurrency;
+        if (string.IsNullOrWhiteSpace(resolvedBaseCurrency))
+        {
+            var tenant = await _tenants.GetByIdAsync(tenantId, cancellationToken);
+            resolvedBaseCurrency = string.IsNullOrWhiteSpace(tenant?.Currency)
+                ? command.Currency
+                : tenant.Currency;
+        }
+
         CustomerInvoice invoice;
         try
         {
@@ -287,7 +311,9 @@ public sealed class CreateCustomerInvoiceCommandHandler
                 command.AuthorizedSignatoryName,
                 command.AuthorizedSignatoryTitle,
                 command.Id,
-                command.VerificationToken);
+                command.VerificationToken,
+                command.ExchangeRate,
+                resolvedBaseCurrency);
 
             if (command.InitialPayments is { Count: > 0 } initialPayments)
             {

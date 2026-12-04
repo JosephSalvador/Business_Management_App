@@ -9,6 +9,10 @@ public sealed class CreateCustomerInvoiceCommandValidator : AbstractValidator<Cr
     public CreateCustomerInvoiceCommandValidator()
     {
         RuleFor(x => x.Currency).NotEmpty().MaximumLength(3);
+        RuleFor(x => x.ExchangeRate).GreaterThan(0m);
+        RuleFor(x => x.BaseCurrency)
+            .MaximumLength(3)
+            .When(x => !string.IsNullOrWhiteSpace(x.BaseCurrency));
         RuleFor(x => x.DocumentTitle).MaximumLength(50);
         RuleFor(x => x.ReferenceNumber).MaximumLength(100);
         RuleFor(x => x.PaymentTerms).MaximumLength(100);
@@ -42,6 +46,10 @@ public sealed class CreateInvoiceCommandValidator : AbstractValidator<CreateInvo
     public CreateInvoiceCommandValidator()
     {
         RuleFor(x => x.Currency).NotEmpty().MaximumLength(3);
+        RuleFor(x => x.ExchangeRate).GreaterThan(0m);
+        RuleFor(x => x.BaseCurrency)
+            .MaximumLength(3)
+            .When(x => !string.IsNullOrWhiteSpace(x.BaseCurrency));
         RuleFor(x => x.DocumentTitle).MaximumLength(50);
         RuleFor(x => x.ReferenceNumber).MaximumLength(100);
         RuleFor(x => x.PaymentTerms).MaximumLength(100);

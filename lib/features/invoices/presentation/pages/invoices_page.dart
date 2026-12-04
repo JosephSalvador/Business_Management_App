@@ -80,6 +80,11 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
     final tplState = ref.watch(documentTemplateControllerProvider);
     final orgPrefix =
         orgState is SettingsLoaded ? orgState.organization.invoicePrefix : null;
+    final orgCurrency = (orgState is SettingsLoaded &&
+            orgState.organization.currency != null &&
+            orgState.organization.currency!.trim().isNotEmpty)
+        ? orgState.organization.currency!.trim().toUpperCase()
+        : 'TZS';
     final tplPrefix = tplState.currentInvoiceConfiguration.invoicePrefix;
     final invoicePrefix = (orgPrefix != null && orgPrefix.trim().isNotEmpty)
         ? orgPrefix
@@ -145,7 +150,14 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
                   ),
                 ),
                 _StatusFilters(state: state),
-                Expanded(child: _buildBody(state, isSw, invoicePrefix)),
+                Expanded(
+                  child: _buildBody(
+                    state,
+                    isSw,
+                    invoicePrefix,
+                    orgCurrency,
+                  ),
+                ),
               ],
             ),
             // Tab 2: Delivery Notes
@@ -157,7 +169,11 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
   }
 
   Widget _buildBody(
-      InvoicesState state, bool isSwahili, String? invoicePrefix) {
+    InvoicesState state,
+    bool isSwahili,
+    String? invoicePrefix,
+    String baseCurrency,
+  ) {
     final loc = context.loc;
     return switch (state) {
       InvoicesLoading() => const Center(child: CircularProgressIndicator()),
@@ -208,9 +224,9 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
               .where((i) => i.status != InvoiceStatus.voided)
               .toList(growable: false);
           final totalBilled =
-              activeItems.fold<double>(0, (s, i) => s + i.totalAmount);
+              activeItems.fold<double>(0, (s, i) => s + i.baseTotalAmount);
           final totalOutstanding =
-              activeItems.fold<double>(0, (s, i) => s + i.balanceDue);
+              activeItems.fold<double>(0, (s, i) => s + i.baseBalanceDue);
 
           return RefreshIndicator(
             onRefresh: () =>
@@ -223,6 +239,7 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
                   return _InvoicesSummaryStrip(
                     totalBilled: totalBilled,
                     totalOutstanding: totalOutstanding,
+                    baseCurrency: baseCurrency,
                     isSwahili: isSwahili,
                   );
                 }
@@ -230,6 +247,7 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
                   invoice: filtered[index - 1],
                   isSwahili: isSwahili,
                   invoicePrefix: invoicePrefix,
+                  baseCurrency: baseCurrency,
                 );
               },
             ),
@@ -310,8 +328,8 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
                   isSw
                       ? 'Hakuna waraka uliopatikana kwa "$_dnFilter"'
                       : 'No delivery notes found matching "$_dnFilter"',
-                  style: TextStyle(
-                      color: AppColors.resolveTextSecondary(context)),
+                  style:
+                      TextStyle(color: AppColors.resolveTextSecondary(context)),
                 ),
               );
             }
@@ -355,8 +373,8 @@ class _InvoicesPageState extends ConsumerState<InvoicesPage>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0D9488)
-                                .withValues(alpha: 0.12),
+                            color:
+                                const Color(0xFF0D9488).withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -680,15 +698,20 @@ class _DeliveryNoteCard extends ConsumerWidget {
 
       if (!context.mounted) return;
 
-      final driverController = TextEditingController(text: note.driverName ?? '');
-      final phoneController = TextEditingController(text: note.driverPhone ?? '');
-      final vehicleController = TextEditingController(text: note.vehicleNumber ?? '');
-      final carrierController = TextEditingController(text: note.carrierName ?? '');
+      final driverController =
+          TextEditingController(text: note.driverName ?? '');
+      final phoneController =
+          TextEditingController(text: note.driverPhone ?? '');
+      final vehicleController =
+          TextEditingController(text: note.vehicleNumber ?? '');
+      final carrierController =
+          TextEditingController(text: note.carrierName ?? '');
 
       await showDialog<void>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
               Container(
@@ -697,7 +720,8 @@ class _DeliveryNoteCard extends ConsumerWidget {
                   color: const Color(0xFF0D9488).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.local_shipping_outlined, color: Color(0xFF0D9488), size: 20),
+                child: const Icon(Icons.local_shipping_outlined,
+                    color: Color(0xFF0D9488), size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -706,7 +730,8 @@ class _DeliveryNoteCard extends ConsumerWidget {
                   children: [
                     Text(
                       isSwahili ? 'Safirisha Mzigo' : 'Dispatch Delivery Note',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     Text(
                       note.number,
@@ -730,7 +755,8 @@ class _DeliveryNoteCard extends ConsumerWidget {
                   decoration: InputDecoration(
                     labelText: isSwahili ? 'Jina la Dereva' : 'Driver Name',
                     prefixIcon: const Icon(Icons.person_outline, size: 18),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -738,27 +764,37 @@ class _DeliveryNoteCard extends ConsumerWidget {
                   controller: phoneController,
                   keyboardType: TextInputType.phone,
                   decoration: InputDecoration(
-                    labelText: isSwahili ? 'Namba ya Simu ya Dereva' : 'Driver Phone Number',
+                    labelText: isSwahili
+                        ? 'Namba ya Simu ya Dereva'
+                        : 'Driver Phone Number',
                     prefixIcon: const Icon(Icons.phone_outlined, size: 18),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: vehicleController,
                   decoration: InputDecoration(
-                    labelText: isSwahili ? 'Namba ya Chombo / Gari' : 'Vehicle Plate / Reg No',
-                    prefixIcon: const Icon(Icons.directions_car_outlined, size: 18),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    labelText: isSwahili
+                        ? 'Namba ya Chombo / Gari'
+                        : 'Vehicle Plate / Reg No',
+                    prefixIcon:
+                        const Icon(Icons.directions_car_outlined, size: 18),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: carrierController,
                   decoration: InputDecoration(
-                    labelText: isSwahili ? 'Kampuni ya Usafirishaji (Si lazima)' : 'Carrier / Transporter (Optional)',
+                    labelText: isSwahili
+                        ? 'Kampuni ya Usafirishaji (Si lazima)'
+                        : 'Carrier / Transporter (Optional)',
                     prefixIcon: const Icon(Icons.business_outlined, size: 18),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
               ],
@@ -773,13 +809,23 @@ class _DeliveryNoteCard extends ConsumerWidget {
               onPressed: () async {
                 Navigator.of(dialogCtx).pop();
                 try {
-                  await ref.read(deliveryNotesControllerProvider.notifier).dispatch(
-                    note.id,
-                    driverName: driverController.text.trim().isEmpty ? null : driverController.text.trim(),
-                    driverPhone: phoneController.text.trim().isEmpty ? null : phoneController.text.trim(),
-                    vehicleNumber: vehicleController.text.trim().isEmpty ? null : vehicleController.text.trim(),
-                    carrierName: carrierController.text.trim().isEmpty ? null : carrierController.text.trim(),
-                  );
+                  await ref
+                      .read(deliveryNotesControllerProvider.notifier)
+                      .dispatch(
+                        note.id,
+                        driverName: driverController.text.trim().isEmpty
+                            ? null
+                            : driverController.text.trim(),
+                        driverPhone: phoneController.text.trim().isEmpty
+                            ? null
+                            : phoneController.text.trim(),
+                        vehicleNumber: vehicleController.text.trim().isEmpty
+                            ? null
+                            : vehicleController.text.trim(),
+                        carrierName: carrierController.text.trim().isEmpty
+                            ? null
+                            : carrierController.text.trim(),
+                      );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -804,8 +850,10 @@ class _DeliveryNoteCard extends ConsumerWidget {
                 }
               },
               icon: const Icon(Icons.local_shipping_outlined, size: 16),
-              label: Text(isSwahili ? 'Thibitisha Kusafirisha' : 'Confirm Dispatch'),
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0D9488)),
+              label: Text(
+                  isSwahili ? 'Thibitisha Kusafirisha' : 'Confirm Dispatch'),
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0D9488)),
             ),
           ],
         ),
@@ -813,12 +861,14 @@ class _DeliveryNoteCard extends ConsumerWidget {
     }
 
     Future<void> showDeliverDialog() async {
-      final recipientController = TextEditingController(text: note.customerName);
+      final recipientController =
+          TextEditingController(text: note.customerName);
 
       await showDialog<void>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
               Container(
@@ -827,7 +877,8 @@ class _DeliveryNoteCard extends ConsumerWidget {
                   color: const Color(0xFF059669).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.check_circle_outline, color: Color(0xFF059669), size: 20),
+                child: const Icon(Icons.check_circle_outline,
+                    color: Color(0xFF059669), size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -836,7 +887,8 @@ class _DeliveryNoteCard extends ConsumerWidget {
                   children: [
                     Text(
                       isSwahili ? 'Thibitisha Kupokelewa' : 'Confirm Delivery',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     Text(
                       note.number,
@@ -858,7 +910,9 @@ class _DeliveryNoteCard extends ConsumerWidget {
                 isSwahili
                     ? 'Mzigo huu umewasilishwa kwa mteja salama? Weka jina la aliyepokea mzigo.'
                     : 'Has this consignment been successfully handed over? Enter recipient name.',
-                style: TextStyle(fontSize: 13, color: AppColors.resolveTextSecondary(context)),
+                style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.resolveTextSecondary(context)),
               ),
               const SizedBox(height: 14),
               TextField(
@@ -866,7 +920,8 @@ class _DeliveryNoteCard extends ConsumerWidget {
                 decoration: InputDecoration(
                   labelText: isSwahili ? 'Jina la Mpokeaji' : 'Recipient Name',
                   prefixIcon: const Icon(Icons.badge_outlined, size: 18),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
                 ),
               ),
             ],
@@ -880,10 +935,14 @@ class _DeliveryNoteCard extends ConsumerWidget {
               onPressed: () async {
                 Navigator.of(dialogCtx).pop();
                 try {
-                  await ref.read(deliveryNotesControllerProvider.notifier).deliver(
-                    note.id,
-                    recipientName: recipientController.text.trim().isEmpty ? null : recipientController.text.trim(),
-                  );
+                  await ref
+                      .read(deliveryNotesControllerProvider.notifier)
+                      .deliver(
+                        note.id,
+                        recipientName: recipientController.text.trim().isEmpty
+                            ? null
+                            : recipientController.text.trim(),
+                      );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -908,8 +967,10 @@ class _DeliveryNoteCard extends ConsumerWidget {
                 }
               },
               icon: const Icon(Icons.check, size: 16),
-              label: Text(isSwahili ? 'Thibitisha Kupokea' : 'Confirm Received'),
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+              label:
+                  Text(isSwahili ? 'Thibitisha Kupokea' : 'Confirm Received'),
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF059669)),
             ),
           ],
         ),
@@ -922,8 +983,10 @@ class _DeliveryNoteCard extends ConsumerWidget {
       await showDialog<void>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(isSwahili ? 'Ghairi Hati ya Mzigo?' : 'Cancel Delivery Note?'),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+              isSwahili ? 'Ghairi Hati ya Mzigo?' : 'Cancel Delivery Note?'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -931,14 +994,18 @@ class _DeliveryNoteCard extends ConsumerWidget {
                 isSwahili
                     ? 'Je, una uhakika unataka kughairi hati hii (${note.number})? Hatua hii haiwezi kurudishwa.'
                     : 'Are you sure you want to cancel delivery note ${note.number}? This action cannot be undone.',
-                style: TextStyle(fontSize: 13, color: AppColors.resolveTextSecondary(context)),
+                style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.resolveTextSecondary(context)),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: reasonController,
                 decoration: InputDecoration(
-                  labelText: isSwahili ? 'Sababu ya kughairi' : 'Cancellation reason',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  labelText:
+                      isSwahili ? 'Sababu ya kughairi' : 'Cancellation reason',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
                 ),
               ),
             ],
@@ -952,15 +1019,21 @@ class _DeliveryNoteCard extends ConsumerWidget {
               onPressed: () async {
                 Navigator.of(dialogCtx).pop();
                 try {
-                  await ref.read(deliveryNotesControllerProvider.notifier).cancel(
-                    note.id,
-                    reason: reasonController.text.trim().isEmpty ? 'Cancelled by user' : reasonController.text.trim(),
-                  );
+                  await ref
+                      .read(deliveryNotesControllerProvider.notifier)
+                      .cancel(
+                        note.id,
+                        reason: reasonController.text.trim().isEmpty
+                            ? 'Cancelled by user'
+                            : reasonController.text.trim(),
+                      );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          isSwahili ? 'Hati ya mzigo imeghairiwa.' : 'Delivery note cancelled.',
+                          isSwahili
+                              ? 'Hati ya mzigo imeghairiwa.'
+                              : 'Delivery note cancelled.',
                         ),
                         backgroundColor: const Color(0xFFDC2626),
                       ),
@@ -977,7 +1050,8 @@ class _DeliveryNoteCard extends ConsumerWidget {
                   }
                 }
               },
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626)),
               child: Text(isSwahili ? 'Ndiyo, Ghairi' : 'Yes, Cancel'),
             ),
           ],
@@ -1157,10 +1231,12 @@ class _DeliveryNoteCard extends ConsumerWidget {
                                 horizontal: 10, vertical: 6),
                             visualDensity: VisualDensity.compact,
                           ),
-                          icon: const Icon(Icons.local_shipping_outlined, size: 14),
+                          icon: const Icon(Icons.local_shipping_outlined,
+                              size: 14),
                           label: Text(
                             isSwahili ? 'Safirisha' : 'Dispatch',
-                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.bold),
                           ),
                         )
                       else if (note.status == DeliveryNoteStatus.dispatched)
@@ -1172,10 +1248,12 @@ class _DeliveryNoteCard extends ConsumerWidget {
                                 horizontal: 10, vertical: 6),
                             visualDensity: VisualDensity.compact,
                           ),
-                          icon: const Icon(Icons.check_circle_outline, size: 14),
+                          icon:
+                              const Icon(Icons.check_circle_outline, size: 14),
                           label: Text(
                             isSwahili ? 'Imefika' : 'Delivered',
-                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.bold),
                           ),
                         ),
                       const SizedBox(width: 6),
@@ -1213,7 +1291,9 @@ class _DeliveryNoteCard extends ConsumerWidget {
                                     const Icon(Icons.local_shipping_outlined,
                                         size: 16, color: Color(0xFF0D9488)),
                                     const SizedBox(width: 8),
-                                    Text(isSwahili ? 'Safirisha Mzigo' : 'Dispatch Consignment'),
+                                    Text(isSwahili
+                                        ? 'Safirisha Mzigo'
+                                        : 'Dispatch Consignment'),
                                   ],
                                 ),
                               ),
@@ -1225,7 +1305,9 @@ class _DeliveryNoteCard extends ConsumerWidget {
                                     const Icon(Icons.check_circle_outline,
                                         size: 16, color: Color(0xFF059669)),
                                     const SizedBox(width: 8),
-                                    Text(isSwahili ? 'Thibitisha Kufika' : 'Confirm Delivery'),
+                                    Text(isSwahili
+                                        ? 'Thibitisha Kufika'
+                                        : 'Confirm Delivery'),
                                   ],
                                 ),
                               ),
@@ -1237,8 +1319,11 @@ class _DeliveryNoteCard extends ConsumerWidget {
                                       size: 16, color: Color(0xFFDC2626)),
                                   const SizedBox(width: 8),
                                   Text(
-                                    isSwahili ? 'Ghairi Hati' : 'Cancel Delivery Note',
-                                    style: const TextStyle(color: Color(0xFFDC2626)),
+                                    isSwahili
+                                        ? 'Ghairi Hati'
+                                        : 'Cancel Delivery Note',
+                                    style: const TextStyle(
+                                        color: Color(0xFFDC2626)),
                                   ),
                                 ],
                               ),
@@ -1262,11 +1347,13 @@ class _InvoicesSummaryStrip extends StatelessWidget {
   const _InvoicesSummaryStrip({
     required this.totalBilled,
     required this.totalOutstanding,
+    required this.baseCurrency,
     required this.isSwahili,
   });
 
   final double totalBilled;
   final double totalOutstanding;
+  final String baseCurrency;
   final bool isSwahili;
 
   @override
@@ -1300,7 +1387,7 @@ class _InvoicesSummaryStrip extends StatelessWidget {
             child: _metric(
               context,
               isSwahili ? 'Jumla ya Ankara' : 'Total Billed',
-              formatMoney(totalBilled),
+              formatMoney(totalBilled, symbol: baseCurrency),
               AppColors.resolveTextPrimary(context),
             ),
           ),
@@ -1310,7 +1397,7 @@ class _InvoicesSummaryStrip extends StatelessWidget {
             child: _metric(
               context,
               isSwahili ? 'Kilicholipwa' : 'Collected',
-              formatMoney(collected),
+              formatMoney(collected, symbol: baseCurrency),
               isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A),
             ),
           ),
@@ -1320,7 +1407,7 @@ class _InvoicesSummaryStrip extends StatelessWidget {
             child: _metric(
               context,
               isSwahili ? 'Salio (Deni)' : 'Outstanding',
-              formatMoney(totalOutstanding),
+              formatMoney(totalOutstanding, symbol: baseCurrency),
               isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706),
             ),
           ),
@@ -1429,11 +1516,13 @@ class _InvoiceTile extends StatelessWidget {
   const _InvoiceTile({
     required this.invoice,
     required this.isSwahili,
+    required this.baseCurrency,
     this.invoicePrefix,
   });
 
   final CustomerInvoiceSummary invoice;
   final bool isSwahili;
+  final String baseCurrency;
   final String? invoicePrefix;
 
   @override
@@ -1552,13 +1641,24 @@ class _InvoiceTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Text(
-              formatMoney(invoice.totalAmount),
+              formatMoney(invoice.totalAmount, symbol: invoice.currency),
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 14,
                 color: AppColors.resolveTextPrimary(context),
               ),
             ),
+            if (invoice.currency.toUpperCase() != baseCurrency.toUpperCase() &&
+                invoice.exchangeRate > 0) ...[
+              Text(
+                '≈ ${formatMoney(invoice.baseTotalAmount, symbol: baseCurrency)}',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.resolveTextSecondary(context),
+                ),
+              ),
+            ],
             const SizedBox(height: 2),
             Text(
               overdue && invoice.status != InvoiceStatus.paid

@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../../core/config/app_config.dart';
+import '../../../../shared/format/currency_registry.dart';
 import '../../../settings/data/organization_repository.dart';
 import '../../domain/delivery_note.dart';
 import '../../domain/document_template.dart';
@@ -126,10 +127,11 @@ class LocalPdfDocumentGenerator {
     String? secondaryHex,
     bool isSwahili = false,
   }) async {
-    final style = templateConfig?.layoutStyle ??
-        InvoiceLayoutStyle.executiveCorporate;
-    final effectivePrimaryHex =
-        primaryHex ?? templateConfig?.themePrimaryHex ?? style.defaultPrimaryHex;
+    final style =
+        templateConfig?.layoutStyle ?? InvoiceLayoutStyle.executiveCorporate;
+    final effectivePrimaryHex = primaryHex ??
+        templateConfig?.themePrimaryHex ??
+        style.defaultPrimaryHex;
     final effectiveSecondaryHex = secondaryHex ??
         templateConfig?.themeSecondaryHex ??
         style.defaultSecondaryHex;
@@ -158,33 +160,31 @@ class LocalPdfDocumentGenerator {
 
     final dateFmt = DateFormat('dd MMM yyyy');
     final slashDateFmt = DateFormat('dd/MM/yyyy');
-    final numFmt = NumberFormat('#,##0.##');
-    String fmtMoney(double amount) => '$currency ${numFmt.format(amount)}';
+    final numFmt = CurrencyRegistry.numberFormatFor(currency);
+    String fmtMoney(double amount) =>
+        CurrencyRegistry.formatAmount(amount, currencyCode: currency);
 
-    final logoImage =
-        showLogo ? _decodeLogo(organization?.logoBase64) : null;
+    final logoImage = showLogo ? _decodeLogo(organization?.logoBase64) : null;
     final signatureImage = _decodeLogo(organization?.signatureBase64);
     final letterheadImage = _decodeLogo(organization?.letterheadHeaderBase64);
     final paymentInstructions =
         _resolvePaymentInstructions(invoice, organization, isSwahili);
     final notesAndTerms =
         _resolveNotes(invoice, organization, templateConfig?.footerNotes);
-    final signatoryName =
-        (invoice.authorizedSignatoryName?.trim().isNotEmpty ?? false)
-            ? invoice.authorizedSignatoryName!.trim()
-            : ((organization?.authorizedSignatoryName?.trim().isNotEmpty ??
-                    false)
-                ? organization!.authorizedSignatoryName!.trim()
-                : '');
-    final signatoryTitle =
-        (invoice.authorizedSignatoryTitle?.trim().isNotEmpty ?? false)
-            ? invoice.authorizedSignatoryTitle!.trim()
-            : ((organization?.authorizedSignatoryTitle?.trim().isNotEmpty ??
-                    false)
-                ? organization!.authorizedSignatoryTitle!.trim()
-                : (isSwahili
-                    ? 'Sahihi Iliyoidhinishwa'
-                    : 'Authorized Signatory'));
+    final signatoryName = (invoice.authorizedSignatoryName?.trim().isNotEmpty ??
+            false)
+        ? invoice.authorizedSignatoryName!.trim()
+        : ((organization?.authorizedSignatoryName?.trim().isNotEmpty ?? false)
+            ? organization!.authorizedSignatoryName!.trim()
+            : '');
+    final signatoryTitle = (invoice.authorizedSignatoryTitle
+                ?.trim()
+                .isNotEmpty ??
+            false)
+        ? invoice.authorizedSignatoryTitle!.trim()
+        : ((organization?.authorizedSignatoryTitle?.trim().isNotEmpty ?? false)
+            ? organization!.authorizedSignatoryTitle!.trim()
+            : (isSwahili ? 'Sahihi Iliyoidhinishwa' : 'Authorized Signatory'));
 
     final verificationBaseUrl = () {
       try {
@@ -195,10 +195,8 @@ class LocalPdfDocumentGenerator {
     }();
     final qrData = '$verificationBaseUrl/${invoice.effectiveVerificationToken}';
 
-    final words = orgName
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
+    final words =
+        orgName.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final initials = words.isEmpty
         ? 'JB'
         : words.length == 1
@@ -656,9 +654,7 @@ class LocalPdfDocumentGenerator {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    isSwahili
-                        ? 'Jumla ($currency)'
-                        : 'Total due ($currency)',
+                    isSwahili ? 'Jumla ($currency)' : 'Total due ($currency)',
                     style: const pw.TextStyle(
                       color: PdfColors.white,
                       fontSize: 8.5,
@@ -818,9 +814,7 @@ class LocalPdfDocumentGenerator {
               crossAxisAlignment: pw.CrossAxisAlignment.end,
               children: [
                 pw.Text(
-                  isSwahili
-                      ? 'Imetolewa na, sahihi:'
-                      : 'Issued by, signature:',
+                  isSwahili ? 'Imetolewa na, sahihi:' : 'Issued by, signature:',
                   style: pw.TextStyle(
                     color: _defaultPrimary,
                     fontSize: 8.5,
@@ -1194,14 +1188,12 @@ class LocalPdfDocumentGenerator {
           ],
         ),
       ),
-
       _buildPdfPaymentHistoryTable(
         invoice: invoice,
         numFmt: numFmt,
         currency: currency,
         isSwahili: isSwahili,
       ),
-
       pw.SizedBox(height: 12),
       pw.Text(
         paymentInstructions,
@@ -1778,8 +1770,7 @@ class LocalPdfDocumentGenerator {
               padding: const pw.EdgeInsets.all(10),
               decoration: pw.BoxDecoration(
                 color: _slate50,
-                borderRadius:
-                    const pw.BorderRadius.all(pw.Radius.circular(6)),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
                 border: pw.Border.all(color: _slate200, width: 0.6),
               ),
               child: pw.Column(
@@ -1819,9 +1810,7 @@ class LocalPdfDocumentGenerator {
                     pw.SizedBox(height: 8),
                     pw.Divider(color: _slate200, thickness: 0.5),
                     pw.Text(
-                      isSwahili
-                          ? 'MASHARTI NA MAELEZO:'
-                          : 'TERMS & NOTES:',
+                      isSwahili ? 'MASHARTI NA MAELEZO:' : 'TERMS & NOTES:',
                       style: pw.TextStyle(
                         color: _slate500,
                         fontSize: 7.5,
@@ -1849,8 +1838,7 @@ class LocalPdfDocumentGenerator {
               padding: const pw.EdgeInsets.all(10),
               decoration: pw.BoxDecoration(
                 color: _slate50,
-                borderRadius:
-                    const pw.BorderRadius.all(pw.Radius.circular(6)),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
                 border: pw.Border.all(color: _slate200, width: 0.6),
               ),
               child: pw.Column(
@@ -1947,7 +1935,8 @@ class LocalPdfDocumentGenerator {
                 padding: const pw.EdgeInsets.all(3),
                 decoration: pw.BoxDecoration(
                   border: pw.Border.all(color: _slate200, width: 0.6),
-                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+                  borderRadius:
+                      const pw.BorderRadius.all(pw.Radius.circular(4)),
                 ),
                 child: pw.BarcodeWidget(
                   barcode: pw.Barcode.qrCode(),
@@ -1970,8 +1959,7 @@ class LocalPdfDocumentGenerator {
               padding: const pw.EdgeInsets.all(10),
               decoration: pw.BoxDecoration(
                 border: pw.Border.all(color: _slate200, width: 0.6),
-                borderRadius:
-                    const pw.BorderRadius.all(pw.Radius.circular(6)),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
               ),
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -2041,8 +2029,9 @@ class LocalPdfDocumentGenerator {
     );
 
     final dateFmt = DateFormat('dd/MM/yyyy HH:mm');
-    final numFmt = NumberFormat('#,##0.##');
-    String fmtMoney(double amount) => '$currency ${numFmt.format(amount)}';
+    final numFmt = CurrencyRegistry.numberFormatFor(currency);
+    String fmtMoney(double amount) =>
+        CurrencyRegistry.formatAmount(amount, currencyCode: currency);
     final paymentInstructions =
         _resolvePaymentInstructions(invoice, organization, isSwahili);
 
@@ -2073,17 +2062,14 @@ class LocalPdfDocumentGenerator {
               pw.Text(organization.address!,
                   textAlign: pw.TextAlign.center,
                   style: const pw.TextStyle(fontSize: 8)),
-            if (organization?.phone != null &&
-                organization!.phone!.isNotEmpty)
+            if (organization?.phone != null && organization!.phone!.isNotEmpty)
               pw.Text('Tel: ${organization.phone!}',
                   style: const pw.TextStyle(fontSize: 8)),
-            if (organization?.taxId != null &&
-                organization!.taxId!.isNotEmpty)
+            if (organization?.taxId != null && organization!.taxId!.isNotEmpty)
               pw.Text('TIN: ${organization.taxId!}',
                   style: pw.TextStyle(
                       fontSize: 8, fontWeight: pw.FontWeight.bold)),
-            if (organization?.vrn != null &&
-                organization!.vrn!.isNotEmpty)
+            if (organization?.vrn != null && organization!.vrn!.isNotEmpty)
               pw.Text('VRN: ${organization.vrn!}',
                   style: pw.TextStyle(
                       fontSize: 8, fontWeight: pw.FontWeight.bold)),
@@ -2104,7 +2090,8 @@ class LocalPdfDocumentGenerator {
             pw.Text(
               '${isSwahili ? "Mteja" : "Client"}: ${invoice.customerLabel}',
               textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
+              style:
+                  pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
             ),
             if (invoice.customerPhone != null &&
                 invoice.customerPhone!.trim().isNotEmpty)
@@ -2158,7 +2145,7 @@ class LocalPdfDocumentGenerator {
                   pw.Text(
                     numFmt.format(line.lineTotal),
                     style: pw.TextStyle(
-                          fontSize: 8, fontWeight: pw.FontWeight.bold),
+                        fontSize: 8, fontWeight: pw.FontWeight.bold),
                   ),
                 ],
               ),
@@ -2300,17 +2287,15 @@ class LocalPdfDocumentGenerator {
     bool isSwahili = false,
   }) async {
     final primaryColor = _parseHex(primaryHex, _defaultPrimary);
-    final String orgName = (organization?.name != null &&
-            organization!.name!.isNotEmpty)
-        ? organization.name!
-        : 'Biashara Yetu';
+    final String orgName =
+        (organization?.name != null && organization!.name!.isNotEmpty)
+            ? organization.name!
+            : 'Biashara Yetu';
 
     final logoImage = _decodeLogo(organization?.logoBase64);
 
-    final words = orgName
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
+    final words =
+        orgName.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final initials = words.isEmpty
         ? 'JB'
         : words.length == 1
@@ -2821,7 +2806,9 @@ class LocalPdfDocumentGenerator {
                                   pw.Radius.circular(4)),
                             ),
                             child: pw.Text(
-                              isSwahili ? 'Muhuri wa Kampuni' : 'Official Stamp',
+                              isSwahili
+                                  ? 'Muhuri wa Kampuni'
+                                  : 'Official Stamp',
                               style: const pw.TextStyle(
                                   color: _slate500, fontSize: 6.5),
                             ),
@@ -2859,10 +2846,10 @@ class LocalPdfDocumentGenerator {
     Organization? organization,
     bool isSwahili = false,
   }) async {
-    final String orgName = (organization?.name != null &&
-            organization!.name!.isNotEmpty)
-        ? organization.name!
-        : 'Biashara Yetu';
+    final String orgName =
+        (organization?.name != null && organization!.name!.isNotEmpty)
+            ? organization.name!
+            : 'Biashara Yetu';
 
     final document = pw.Document(
       title: 'DELIVERY NOTE ${note.number}',
@@ -2888,10 +2875,10 @@ class LocalPdfDocumentGenerator {
             pw.SizedBox(height: 4),
             _buildThermalDashedLine(),
             pw.SizedBox(height: 4),
-
             pw.Text(
               '${isSwahili ? "HATI YA MZIGO" : "DELIVERY NOTE"} ${note.number}',
-              style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold),
+              style:
+                  pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold),
             ),
             pw.Text(
               dateFmt.format(note.issueDate.toLocal()),
@@ -2904,7 +2891,8 @@ class LocalPdfDocumentGenerator {
               ),
             pw.Text(
               '${isSwahili ? "Mteja" : "Client"}: ${note.customerName}',
-              style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
+              style:
+                  pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
             ),
             if (note.vehicleNumber != null && note.vehicleNumber!.isNotEmpty)
               pw.Text(
@@ -2916,11 +2904,9 @@ class LocalPdfDocumentGenerator {
                 'Driver: ${note.driverName}',
                 style: const pw.TextStyle(fontSize: 7.5),
               ),
-
             pw.SizedBox(height: 4),
             _buildThermalDashedLine(),
             pw.SizedBox(height: 4),
-
             for (final item in note.items) ...[
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -2951,14 +2937,11 @@ class LocalPdfDocumentGenerator {
               ),
               pw.SizedBox(height: 3),
             ],
-
             pw.SizedBox(height: 4),
             _buildThermalDashedLine(),
             pw.SizedBox(height: 4),
-
             _buildThermalRow('Total Qty:', numFmt.format(note.totalQuantity),
                 isBold: true),
-
             pw.SizedBox(height: 12),
             pw.Text(
               isSwahili
