@@ -1,8 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/core_providers.dart';
-import '../../../core/storage/cached_catalog_dao.dart';
-import '../../../core/storage/sync_queue_dao.dart';
 import '../../sales/data/sales_providers.dart';
 import '../application/stock_controller.dart';
 import 'inventory_repository.dart';
@@ -19,9 +17,8 @@ final inventoryRepositoryProvider = Provider<InventoryRepository>(
 
 final offlineInventoryServiceProvider =
     Provider<OfflineInventoryService>((ref) {
-  final db = ref.watch(localDatabaseProvider);
-  final catalogDao = CachedCatalogDao(db);
-  final queue = SyncQueueDao(db);
+  final catalogDao = ref.watch(cachedCatalogDaoProvider);
+  final queue = ref.watch(syncQueueDaoProvider);
   final identity = ref.watch(deviceIdentityProvider);
 
   return OfflineInventoryService(

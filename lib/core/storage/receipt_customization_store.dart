@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../di/core_providers.dart' show activeTenantIdProvider;
 import '../../features/receipts/domain/receipt_customization.dart';
 
 /// Storage service for tenant receipt header & footer customization.
@@ -59,8 +60,10 @@ class ReceiptCustomizationNotifier extends Notifier<ReceiptCustomization> {
 
   Future<void> _restore() async {
     try {
+      final tenantId = ref.read(activeTenantIdProvider);
+      if (tenantId == null || tenantId.isEmpty) return;
       final store = ref.read(receiptCustomizationStoreProvider);
-      final saved = await store.read();
+      final saved = await store.read(tenantId: tenantId);
       if (saved != null) {
         state = saved;
       }
@@ -68,14 +71,19 @@ class ReceiptCustomizationNotifier extends Notifier<ReceiptCustomization> {
   }
 
   Future<void> update(ReceiptCustomization customization, {String? tenantId}) async {
+    final effectiveTenant = tenantId ?? ref.read(activeTenantIdProvider);
     state = customization;
     await ref
         .read(receiptCustomizationStoreProvider)
-        .write(customization, tenantId: tenantId);
+        .write(customization, tenantId: effectiveTenant);
   }
 
   void restoreFromSaved(ReceiptCustomization saved) {
     state = saved;
+  }
+
+  void reset() {
+    state = ReceiptCustomization.defaultConfiguration;
   }
 }
 

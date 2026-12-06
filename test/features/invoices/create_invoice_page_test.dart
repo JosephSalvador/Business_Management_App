@@ -43,6 +43,21 @@ class _FakeOfflineCacheDao implements OfflineCacheDao {
     _store.remove(key);
     _updated.remove(key);
   }
+
+  @override
+  Future<void> clearForTenant(String tenantId) async {
+    _store.clear();
+    _updated.clear();
+  }
+
+  @override
+  Future<void> clearAll() async {
+    _store.clear();
+    _updated.clear();
+  }
+
+  @override
+  Future<void> clearLegacyUnscoped() async {}
 }
 
 class _FakeApiClient implements ApiClient {

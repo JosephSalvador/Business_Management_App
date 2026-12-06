@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/di/core_providers.dart';
+import '../../../core/di/core_providers.dart'
+    show activeTenantIdProvider, apiClientProvider;
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_routes.dart';
 import '../../../core/network/connectivity_monitor.dart';
@@ -72,6 +73,8 @@ class SyncQueueProcessor {
 
   Future<void> triggerSync() async {
     if (_isSyncing) return;
+    final activeTenant = _ref.read(activeTenantIdProvider);
+    if (activeTenant == null || activeTenant.isEmpty) return;
     _isSyncing = true;
 
     try {

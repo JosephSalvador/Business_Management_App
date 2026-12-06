@@ -38,13 +38,21 @@ class QueuedOperation {
 /// Persistent sync queue (M5.6). Failed and conflicted rows are never
 /// deleted; retry uses exponential backoff via nextAttemptAt.
 class SyncQueueDao {
-  SyncQueueDao(this._db);
+  SyncQueueDao(this._db, {String? Function()? tenantIdOf})
+      : _tenantIdOf = tenantIdOf;
 
   static const baseBackoff = Duration(seconds: 5);
   static const maxBackoff = Duration(minutes: 30);
   static const maxAttemptsBeforeFailed = 12;
 
   final LocalDatabase _db;
+  final String? Function()? _tenantIdOf;
+
+  String? _resolveTenantId(String? override) {
+    final candidate = override ?? _tenantIdOf?.call();
+    final trimmed = candidate?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
 
   /// Claims the oldest due pending operation, marking it syncing. Returns
   /// null when nothing is due. Single-claim semantics support one worker.
@@ -119,12 +127,17 @@ class SyncQueueDao {
 
   Future<List<QueuedOperation>> listByOperationType(
     String operationType, {
+    String? tenantId,
     int status = SyncOperationStatus.pending,
     int limit = 100,
   }) async {
+    final effectiveTenant = _resolveTenantId(tenantId);
     final rows = await (_db.select(_db.syncQueue)
-          ..where((t) =>
-              t.operationType.equals(operationType) & t.status.equals(status))
+          ..where((t) => Expression.and([
+                t.operationType.equals(operationType),
+                t.status.equals(status),
+                if (effectiveTenant != null) t.tenantId.equals(effectiveTenant),
+              ]))
           ..orderBy([
             (t) => OrderingTerm(expression: t.createdAt, mode: OrderingMode.desc)
           ])
@@ -236,11 +249,16 @@ class SyncQueueDao {
     ));
   }
 
-  Future<int> countByStatus(int status) async {
+  Future<int> countByStatus(int status, {String? tenantId}) async {
+    final effectiveTenant = _resolveTenantId(tenantId);
     final countExpr = _db.syncQueue.operationId.count();
     final query = _db.selectOnly(_db.syncQueue)
       ..addColumns([countExpr])
-      ..where(_db.syncQueue.status.equals(status));
+      ..where(Expression.and([
+        _db.syncQueue.status.equals(status),
+        if (effectiveTenant != null)
+          _db.syncQueue.tenantId.equals(effectiveTenant),
+      ]));
     final row = await query.getSingle();
     return row.read(countExpr) ?? 0;
   }

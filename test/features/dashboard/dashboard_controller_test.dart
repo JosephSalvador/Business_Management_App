@@ -87,6 +87,21 @@ class FakeOfflineCacheDao implements OfflineCacheDao {
     cachedData.remove(key);
     lastUpdatedTimes.remove(key);
   }
+
+  @override
+  Future<void> clearForTenant(String tenantId) async {
+    cachedData.clear();
+    lastUpdatedTimes.clear();
+  }
+
+  @override
+  Future<void> clearAll() async {
+    cachedData.clear();
+    lastUpdatedTimes.clear();
+  }
+
+  @override
+  Future<void> clearLegacyUnscoped() async {}
 }
 
 void main() {

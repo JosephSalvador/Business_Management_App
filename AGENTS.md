@@ -445,6 +445,11 @@ documentation, migration, permissions, audit, API, offline, and sync are complet
 - [x] Task 1: Life-Size 41mm Stamp Calibration — Adjusted stamp dimensions across A4 PDF (`116×160 pt` ≈ `40.9×56.4 mm`), Flutter Screen (`132×182 px`), Web Portal (`132×184 px`), Branding Sheet (`124×176 px`), and Verification HTML (`124×176 px`) to match standard 40–42 mm physical rubber stamps while keeping clear rule separation.
 - [x] Task 2: Verification & Version Bump — Bumped version to `1.0.0+104` and verified `flutter analyze` (0 errors/warnings), `flutter test test/features/invoices/` (51/51 passed), and `BusinessOS.API` `dotnet build --warnaserror` (0 warnings, 0 errors).
 
+## Implementation Plan — Multi-Account / Multi-Tenant Device Storage Isolation (Build 105)
+- [x] Task 1: Tenant-Scoped Local Storage & DAOs (`OfflineCacheDao`, `SyncQueueDao`, `LocalSalesDao`, `LocalReceiptDao`, `CachedCatalogDao`, `LocalSalesService`, `WorkspaceRepository`, `ReceiptCache`, `ReceiptCustomizationNotifier`) — Introduced `activeTenantIdProvider` in `core_providers.dart` so all `OfflineCacheDao` keys namespace under `offline_cache:t:<tenantId>:<key>` and all SQLite queries (`listSales`, `byStatus`, `countByStatus`, `byClientSaleId`, `listByOperationType`, `getReceipt`, `getReceiptText`, `catalog.all`) filter strictly by `tenantId`, preventing cross-account cache merges or leakage even across session expiry.
+- [x] Task 2: Complete Logout & Tenant-Switch Cleanup (`AuthController`, `providers.dart`, `SyncQueueProcessor`, `HomePage`) — Updated `AuthController` to set/clear `activeTenantIdProvider`, clear `BranchCache`, `ReceiptCache`, `WorkspaceRepository` cache, tenant entries (`clearForTenant`), and legacy un-scoped cache entries (`clearLegacyUnscoped`) on logout; expanded `workspaceJourneyBindingProvider` to reset/invalidate all feature controllers and report providers on logout or tenant switch; guarded `SyncQueueProcessor` when unauthenticated; and included unsynced invoices/delivery notes in `HomePage._confirmLogout` warning count.
+- [x] Task 3: Verification & Version Bump — Updated test mocks, added `test/core/local/multi_tenant_isolation_test.dart`, bumped client version to `1.0.0+105` in `pubspec.yaml` and `app_update_service.dart`, and verified `flutter analyze` + affected test suites.
+
 
 
 

@@ -4,18 +4,26 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../di/core_providers.dart' show activeTenantIdProvider;
 import '../../features/receipts/domain/receipt_preview.dart';
 
 /// Caches receipt data locally so printing doesn't require backend calls.
 class ReceiptCache {
-  ReceiptCache({Directory? cacheDir}) : _cacheDir = cacheDir;
+  ReceiptCache({Directory? cacheDir, String? Function()? tenantIdOf})
+      : _cacheDir = cacheDir,
+        _tenantIdOf = tenantIdOf;
 
   final Directory? _cacheDir;
+  final String? Function()? _tenantIdOf;
 
   Future<Directory> get _dir async {
     if (_cacheDir != null) return _cacheDir;
     final appDir = await getApplicationDocumentsDirectory();
-    final cacheDir = Directory('${appDir.path}/receipt_cache');
+    final tenantId = _tenantIdOf?.call()?.trim();
+    final subPath = (tenantId != null && tenantId.isNotEmpty)
+        ? '${appDir.path}/receipt_cache/$tenantId'
+        : '${appDir.path}/receipt_cache';
+    final cacheDir = Directory(subPath);
     if (!await cacheDir.exists()) {
       await cacheDir.create(recursive: true);
     }
@@ -75,4 +83,8 @@ class ReceiptCache {
   }
 }
 
-final receiptCacheProvider = Provider<ReceiptCache>((_) => ReceiptCache());
+final receiptCacheProvider = Provider<ReceiptCache>(
+  (ref) => ReceiptCache(
+    tenantIdOf: () => ref.read(activeTenantIdProvider),
+  ),
+);

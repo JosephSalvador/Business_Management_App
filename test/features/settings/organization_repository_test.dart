@@ -30,6 +30,19 @@ class _MemoryOfflineCacheDao implements OfflineCacheDao {
   Future<void> clear(String key) async {
     store.remove(key);
   }
+
+  @override
+  Future<void> clearForTenant(String tenantId) async {
+    store.clear();
+  }
+
+  @override
+  Future<void> clearAll() async {
+    store.clear();
+  }
+
+  @override
+  Future<void> clearLegacyUnscoped() async {}
 }
 
 ApiClient clientWith(ScriptedAdapter adapter) => ApiClient(
