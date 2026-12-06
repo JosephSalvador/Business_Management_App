@@ -1,8 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/core_providers.dart';
-import '../../../core/storage/local_receipt_dao.dart';
-import '../../../core/storage/sync_queue_dao.dart';
 import '../../sales/data/sales_providers.dart';
 import '../application/customers_controller.dart';
 import 'customer_repository.dart';
@@ -14,13 +12,13 @@ export 'offline_customer_debt_service.dart';
 
 final customerRepositoryProvider = Provider<CustomerRepository>(
   (ref) {
-    final db = ref.watch(localDatabaseProvider);
     final cache = ref.watch(offlineCacheDaoProvider);
+    final queue = ref.watch(syncQueueDaoProvider);
     final identity = ref.watch(deviceIdentityProvider);
     return CustomerRepository(
       apiClient: ref.watch(apiClientProvider),
       cache: cache,
-      queue: SyncQueueDao(db),
+      queue: queue,
       tenantIdOf: () async => ref.read(sessionContextProvider).$1,
       branchIdOf: () => ref.read(posBranchIdProvider)(),
       deviceIdOf: () => identity.get(),
@@ -30,13 +28,14 @@ final customerRepositoryProvider = Provider<CustomerRepository>(
 
 final offlineCustomerDebtServiceProvider =
     Provider<OfflineCustomerDebtService>((ref) {
-  final db = ref.watch(localDatabaseProvider);
   final cache = ref.watch(offlineCacheDaoProvider);
+  final queue = ref.watch(syncQueueDaoProvider);
+  final receipts = ref.watch(localReceiptDaoProvider);
   final identity = ref.watch(deviceIdentityProvider);
   return OfflineCustomerDebtService(
-    queue: SyncQueueDao(db),
+    queue: queue,
     cache: cache,
-    receipts: LocalReceiptDao(db),
+    receipts: receipts,
     tenantIdOf: () async => ref.read(sessionContextProvider).$1,
     branchIdOf: () => ref.read(posBranchIdProvider)(),
     deviceIdOf: () => identity.get(),

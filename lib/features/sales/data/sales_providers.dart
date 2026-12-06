@@ -4,15 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/core_providers.dart'
     show
+        activeTenantIdProvider,
         localSalesServiceProvider,
         deviceIdentityProvider,
         branchCacheProvider,
         localDatabaseProvider,
-        offlineCacheDaoProvider;
+        offlineCacheDaoProvider,
+        syncQueueDaoProvider;
 import '../../../core/network/api_routes.dart';
 import '../../../core/network/connectivity_monitor.dart';
 import '../../../core/storage/local_database.dart' show LocalSale;
-import '../../../core/storage/sync_queue_dao.dart';
 import '../../../core/sync/local_sales_service.dart';
 import '../../../core/sync/sync_engine.dart';
 import '../../authentication/application/auth_controller.dart';
@@ -226,6 +227,16 @@ class SyncStatusController extends Notifier<SyncStatusState> {
 
   Future<void> refresh() async {
     try {
+      final tenantId = ref.read(activeTenantIdProvider);
+      if (_service.hasTenantScope && (tenantId == null || tenantId.isEmpty)) {
+        state = state.copyWith(
+          pendingCount: 0,
+          conflictCount: 0,
+          pendingSales: const [],
+          conflictSales: const [],
+        );
+        return;
+      }
       final pending = await _service.pendingSaleCount();
       final conflicts = await _service.conflictedSaleCount();
       final pendingList = await _service.pendingSales();
@@ -347,7 +358,7 @@ final offlineShiftRegisterServiceProvider =
     Provider<OfflineShiftRegisterService>((ref) {
   final service = ref.watch(localSalesServiceProvider);
   final identity = ref.watch(deviceIdentityProvider);
-  final db = ref.watch(localDatabaseProvider);
+  final queue = ref.watch(syncQueueDaoProvider);
   final cache = ref.watch(offlineCacheDaoProvider);
   final expense = ref.watch(offlineExpenseServiceProvider);
   final debt = ref.watch(offlineCustomerDebtServiceProvider);
@@ -356,7 +367,7 @@ final offlineShiftRegisterServiceProvider =
     salesDao: service.sales,
     expenseService: expense,
     debtService: debt,
-    queue: SyncQueueDao(db),
+    queue: queue,
     cache: cache,
     tenantIdOf: () async => ref.read(sessionContextProvider).$1,
     branchIdOf: () => ref.read(posBranchIdProvider)(),

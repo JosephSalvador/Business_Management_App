@@ -28,9 +28,17 @@ class StockRowCache {
 /// mutated by sales — projected availability is computed from pending local
 /// sales on read.
 class CachedCatalogDao {
-  CachedCatalogDao(this._db);
+  CachedCatalogDao(this._db, {String? Function()? tenantIdOf})
+      : _tenantIdOf = tenantIdOf;
 
   final LocalDatabase _db;
+  final String? Function()? _tenantIdOf;
+
+  String? _resolveTenantId(String? override) {
+    final candidate = override ?? _tenantIdOf?.call();
+    final trimmed = candidate?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
 
   /// Replaces the whole tenant cache in one transaction (full refetch
   /// strategy — the backend has no delta cursor yet).
@@ -118,8 +126,13 @@ class CachedCatalogDao {
         .get();
   }
 
-  Future<List<CachedProduct>> all({int limit = 500}) {
-    return (_db.select(_db.cachedProducts)
+  Future<List<CachedProduct>> all({String? tenantId, int limit = 500}) {
+    final effectiveTenant = _resolveTenantId(tenantId);
+    final query = _db.select(_db.cachedProducts);
+    if (effectiveTenant != null) {
+      query.where((t) => t.tenantId.equals(effectiveTenant));
+    }
+    return (query
           ..orderBy([(t) => OrderingTerm(expression: t.name)])
           ..limit(limit))
         .get();

@@ -8,9 +8,17 @@ import 'local_database.dart';
 /// Data Access Object for locally stored receipt snapshots.
 /// Enables 100% offline receipt preview, reprint, and sharing.
 class LocalReceiptDao {
-  LocalReceiptDao(this._db);
+  LocalReceiptDao(this._db, {String? Function()? tenantIdOf})
+      : _tenantIdOf = tenantIdOf;
 
   final LocalDatabase _db;
+  final String? Function()? _tenantIdOf;
+
+  String? _resolveTenantId(String? override) {
+    final candidate = override ?? _tenantIdOf?.call();
+    final trimmed = candidate?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
 
   /// Saves or updates the rendered receipt snapshot in local SQLite.
   Future<void> saveReceipt({
@@ -34,10 +42,16 @@ class LocalReceiptDao {
   }
 
   /// Retrieves a saved receipt snapshot by [saleId] or [receiptNumber].
-  Future<ReceiptPreview?> getReceipt(String identifier) async {
+  Future<ReceiptPreview?> getReceipt(
+    String identifier, {
+    String? tenantId,
+  }) async {
+    final effectiveTenant = _resolveTenantId(tenantId);
     final row = await (_db.select(_db.localReceipts)
-          ..where((t) =>
-              t.saleId.equals(identifier) | t.receiptNumber.equals(identifier)))
+          ..where((t) => Expression.and([
+                t.saleId.equals(identifier) | t.receiptNumber.equals(identifier),
+                if (effectiveTenant != null) t.tenantId.equals(effectiveTenant),
+              ])))
         .getSingleOrNull();
     if (row == null) return null;
 
@@ -83,9 +97,13 @@ class LocalReceiptDao {
   }
 
   /// Returns the pre-rendered monospace thermal text if available.
-  Future<String?> getReceiptText(String saleId) async {
+  Future<String?> getReceiptText(String saleId, {String? tenantId}) async {
+    final effectiveTenant = _resolveTenantId(tenantId);
     final row = await (_db.select(_db.localReceipts)
-          ..where((t) => t.saleId.equals(saleId)))
+          ..where((t) => Expression.and([
+                t.saleId.equals(saleId),
+                if (effectiveTenant != null) t.tenantId.equals(effectiveTenant),
+              ])))
         .getSingleOrNull();
     return row?.receiptText;
   }

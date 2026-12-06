@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/di/core_providers.dart'
+    show activeTenantIdProvider, offlineCacheDaoProvider;
 import '../../../core/network/app_exception.dart';
 import '../../notifications/application/device_registration_service.dart';
 import '../data/auth_repository.dart';
@@ -88,17 +92,27 @@ class AuthController extends Notifier<AuthState> {
   ///
   /// Falls back to offline session restore if the backend is unreachable
   /// and a valid offline token exists.
+  void _activateSession(Session session, {bool isOffline = false}) {
+    ref.read(activeTenantIdProvider.notifier).set(session.user.tenantId);
+    try {
+      unawaited(ref.read(offlineCacheDaoProvider).clearLegacyUnscoped());
+    } catch (_) {}
+    state = AuthAuthenticated(session, isOffline: isOffline);
+  }
+
   Future<void> bootstrap() async {
     try {
       final session =
           await _repository.restore().timeout(const Duration(seconds: 10));
 
       if (session != null) {
-        state = AuthAuthenticated(session);
+        _activateSession(session);
       } else {
+        ref.read(activeTenantIdProvider.notifier).set(null);
         state = const AuthUnauthenticated();
       }
     } catch (_) {
+      ref.read(activeTenantIdProvider.notifier).set(null);
       state = const AuthUnauthenticated();
     }
   }
@@ -112,9 +126,10 @@ class AuthController extends Notifier<AuthState> {
           await _repository.login(identifier: identifier, password: password);
       switch (outcome) {
         case AuthenticatedLogin(:final session):
-          state = AuthAuthenticated(session);
+          _activateSession(session);
           ref.read(deviceRegistrationServiceProvider).registerDevice();
         case MfaChallenge(:final challengeToken, :final email):
+          ref.read(activeTenantIdProvider.notifier).set(null);
           state = AuthNeedsTwoFactor(
             challengeToken: challengeToken,
             email: email.isNotEmpty ? email : identifier.trim(),
@@ -173,7 +188,7 @@ class AuthController extends Notifier<AuthState> {
     try {
       final session = await _repository.loginOffline(password: password);
       if (session != null) {
-        state = AuthAuthenticated(session, isOffline: true);
+        _activateSession(session, isOffline: true);
         return;
       }
       // No offline capability on this device.
@@ -210,7 +225,7 @@ class AuthController extends Notifier<AuthState> {
       );
       return;
     }
-    state = AuthAuthenticated(current.session, isOffline: current.isOffline);
+    _activateSession(current.session, isOffline: current.isOffline);
   }
 
   /// Completes a pending second-factor sign-in. [useRecoveryCode] selects a
@@ -234,7 +249,7 @@ class AuthController extends Notifier<AuthState> {
         code: code,
         useRecoveryCode: useRecoveryCode,
       );
-      state = AuthAuthenticated(session);
+      _activateSession(session);
     } on UnauthorizedException {
       // The backend answers 401 both for a wrong code and for an expired
       // challenge, and the client cannot tell them apart — so send the user
@@ -265,7 +280,7 @@ class AuthController extends Notifier<AuthState> {
     if (!verified) {
       throw ValidationException('PIN si sahihi. Jaribu tena.');
     }
-    state = AuthAuthenticated(current.session, isOffline: current.isOffline);
+    _activateSession(current.session, isOffline: current.isOffline);
   }
 
   /// Authenticates offline using stored credentials.
@@ -287,7 +302,7 @@ class AuthController extends Notifier<AuthState> {
         biometricGate: biometricGate,
       );
       if (session != null) {
-        state = AuthAuthenticated(session, isOffline: true);
+        _activateSession(session, isOffline: true);
       } else {
         state = const AuthUnauthenticated(
           message: 'Hakuna nyaraka za kuuza nje ya mtandao. '
@@ -309,7 +324,7 @@ class AuthController extends Notifier<AuthState> {
         biometricGate: biometricGate,
       );
       if (session != null) {
-        state = AuthAuthenticated(session, isOffline: true);
+        _activateSession(session, isOffline: true);
       } else {
         state = const AuthUnauthenticated(
           message: 'Hakuna njia ya kuingia kwa haraka. Ingia kwa nenosiri.',
@@ -326,7 +341,7 @@ class AuthController extends Notifier<AuthState> {
     try {
       final session = await _repository.unlockWithPin(pin: pin);
       if (session != null) {
-        state = AuthAuthenticated(session, isOffline: true);
+        _activateSession(session, isOffline: true);
       } else {
         state = const AuthUnauthenticated(
           message: 'Hakuna njia ya kuingia kwa haraka. Ingia kwa nenosiri.',
@@ -343,7 +358,7 @@ class AuthController extends Notifier<AuthState> {
     try {
       final session = await _repository.setupPinAndUnlock(pin: pin);
       if (session != null) {
-        state = AuthAuthenticated(session, isOffline: true);
+        _activateSession(session, isOffline: true);
       } else {
         state = const AuthUnauthenticated(
           message: 'Hakuna njia ya kuingia kwa haraka. Ingia kwa nenosiri.',
@@ -507,15 +522,34 @@ class AuthController extends Notifier<AuthState> {
   }
 
   Future<void> logout() async {
+    final previousTenantId = ref.read(activeTenantIdProvider);
     try {
       await ref.read(deviceRegistrationServiceProvider).unregisterDevice();
     } catch (_) {}
     await _repository.logout();
+    try {
+      await ref.read(branchCacheProvider).clear();
+    } catch (_) {}
+    try {
+      await ref.read(receiptCacheProvider).clear();
+    } catch (_) {}
+    try {
+      await ref.read(workspaceRepositoryProvider).clearCachedWorkspace();
+    } catch (_) {}
+    try {
+      final cache = ref.read(offlineCacheDaoProvider);
+      if (previousTenantId != null && previousTenantId.isNotEmpty) {
+        await cache.clearForTenant(previousTenantId);
+      }
+      await cache.clearLegacyUnscoped();
+    } catch (_) {}
+    ref.read(activeTenantIdProvider.notifier).set(null);
     state = const AuthUnauthenticated();
   }
 
   /// Fired by the API layer when refresh fails mid-session.
   void markSessionExpired() {
+    ref.read(activeTenantIdProvider.notifier).set(null);
     if (state is! AuthUnauthenticated) {
       state = const AuthUnauthenticated(
         message: 'Kipindi kimeisha. Tafadhali ingia tena.',

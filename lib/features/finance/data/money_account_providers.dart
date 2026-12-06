@@ -18,18 +18,17 @@ export '../application/cash_session_controller.dart'
         CashSessionFailure;
 
 import '../../../core/di/core_providers.dart';
-import '../../../core/storage/sync_queue_dao.dart';
 import '../../sales/data/sales_providers.dart';
 
 final moneyAccountRepositoryProvider = Provider<MoneyAccountRepository>(
   (ref) {
-    final db = ref.watch(localDatabaseProvider);
     final cache = ref.watch(offlineCacheDaoProvider);
+    final queue = ref.watch(syncQueueDaoProvider);
     final identity = ref.watch(deviceIdentityProvider);
     return MoneyAccountRepository(
       apiClient: ref.watch(apiClientProvider),
       cache: cache,
-      queue: SyncQueueDao(db),
+      queue: queue,
       tenantIdOf: () async => ref.read(sessionContextProvider).$1,
       branchIdOf: () => ref.read(posBranchIdProvider)(),
       deviceIdOf: () => identity.get(),

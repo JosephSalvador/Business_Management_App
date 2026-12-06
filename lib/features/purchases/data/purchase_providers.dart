@@ -5,19 +5,18 @@ import '../application/purchases_controller.dart';
 import 'purchase_repository.dart';
 
 import '../../../core/di/core_providers.dart'
-    show localDatabaseProvider, offlineCacheDaoProvider, deviceIdentityProvider;
-import '../../../core/storage/sync_queue_dao.dart';
+    show offlineCacheDaoProvider, deviceIdentityProvider, syncQueueDaoProvider;
 import '../../sales/data/sales_providers.dart';
 
 final purchaseRepositoryProvider = Provider<PurchaseRepository>(
   (ref) {
-    final db = ref.watch(localDatabaseProvider);
     final cache = ref.watch(offlineCacheDaoProvider);
+    final queue = ref.watch(syncQueueDaoProvider);
     final identity = ref.watch(deviceIdentityProvider);
     return PurchaseRepository(
       apiClient: ref.watch(apiClientProvider),
       cache: cache,
-      queue: SyncQueueDao(db),
+      queue: queue,
       tenantIdOf: () async => ref.read(sessionContextProvider).$1,
       branchIdOf: () => ref.read(posBranchIdProvider)(),
       deviceIdOf: () => identity.get(),

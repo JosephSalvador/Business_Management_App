@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/di/core_providers.dart';
-import '../../../core/storage/sync_queue_dao.dart';
 import '../../sales/data/sales_providers.dart';
 import '../application/expenses_controller.dart';
 import 'expense_repository.dart';
@@ -24,11 +23,11 @@ final expenseRepositoryProvider = Provider<ExpenseRepository>(
 );
 
 final offlineExpenseServiceProvider = Provider<OfflineExpenseService>((ref) {
-  final db = ref.watch(localDatabaseProvider);
   final cache = ref.watch(offlineCacheDaoProvider);
+  final queue = ref.watch(syncQueueDaoProvider);
   final identity = ref.watch(deviceIdentityProvider);
   return OfflineExpenseService(
-    queue: SyncQueueDao(db),
+    queue: queue,
     cache: cache,
     tenantIdOf: () async => ref.read(sessionContextProvider).$1,
     branchIdOf: () => ref.read(posBranchIdProvider)(),

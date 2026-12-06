@@ -13,6 +13,8 @@ import '../../../dashboard/presentation/pages/dashboard_page.dart';
 import '../../../capabilities/domain/capabilities.dart';
 import '../../../customers/presentation/pages/customers_page.dart';
 import '../../../invoices/application/invoices_controller.dart';
+import '../../../invoices/data/invoice_providers.dart'
+    show deliveryNoteRepositoryProvider, invoiceRepositoryProvider;
 import '../../../products/presentation/pages/products_page.dart';
 import '../../../reports/presentation/pages/reports_page.dart';
 import '../../../sales/presentation/pages/pos_page.dart';
@@ -793,8 +795,14 @@ class _MoreTab extends ConsumerWidget {
 
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
     final loc = context.loc;
-    final pendingCount =
+    final pendingSales =
         await ref.read(localSalesServiceProvider).pendingSaleCount();
+    final unsyncedInvoices =
+        await ref.read(invoiceRepositoryProvider).listUnsynced();
+    final unsyncedNotes =
+        await ref.read(deliveryNoteRepositoryProvider).listUnsynced();
+    final pendingCount =
+        pendingSales + unsyncedInvoices.length + unsyncedNotes.length;
     if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,

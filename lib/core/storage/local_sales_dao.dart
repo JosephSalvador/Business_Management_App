@@ -32,10 +32,22 @@ class RecordedOfflineSale {
 /// and the sync-queue row succeed or fail together. There is never a partial
 /// local sale.
 class LocalSalesDao {
-  LocalSalesDao(this._db, {Uuid uuid = const Uuid()}) : _uuid = uuid;
+  LocalSalesDao(
+    this._db, {
+    Uuid uuid = const Uuid(),
+    String? Function()? tenantIdOf,
+  })  : _uuid = uuid,
+        _tenantIdOf = tenantIdOf;
 
   final LocalDatabase _db;
   final Uuid _uuid;
+  final String? Function()? _tenantIdOf;
+
+  String? _resolveTenantId(String? override) {
+    final candidate = override ?? _tenantIdOf?.call();
+    final trimmed = candidate?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
 
   Future<RecordedOfflineSale> recordOfflineSale({
     String? clientSaleIdOverride,
@@ -167,11 +179,14 @@ class LocalSalesDao {
     });
   }
 
-  Future<LocalSale?> byClientSaleId(String clientSaleId) {
+  Future<LocalSale?> byClientSaleId(String clientSaleId, {String? tenantId}) {
+    final effectiveTenant = _resolveTenantId(tenantId);
     return (_db.select(_db.localSales)
-          ..where((t) =>
-              t.clientSaleId.equals(clientSaleId) |
-              t.serverSaleId.equals(clientSaleId)))
+          ..where((t) => Expression.and([
+                t.clientSaleId.equals(clientSaleId) |
+                    t.serverSaleId.equals(clientSaleId),
+                if (effectiveTenant != null) t.tenantId.equals(effectiveTenant),
+              ])))
         .getSingleOrNull();
   }
 
@@ -255,12 +270,17 @@ class LocalSalesDao {
 
   /// Lists sales recorded locally on this device.
   Future<List<SaleDto>> listSales({
+    String? tenantId,
     DateTime? from,
     DateTime? to,
     String? search,
     int limit = 100,
   }) async {
+    final effectiveTenant = _resolveTenantId(tenantId);
     var query = _db.select(_db.localSales);
+    if (effectiveTenant != null) {
+      query = query..where((t) => t.tenantId.equals(effectiveTenant));
+    }
     if (from != null) {
       query = query..where((t) => t.effectiveAt.isBiggerOrEqualValue(from));
     }
@@ -318,19 +338,32 @@ class LocalSalesDao {
   }
 
 
-  Future<List<LocalSale>> byStatus(int status, {int limit = 100}) {
+  Future<List<LocalSale>> byStatus(
+    int status, {
+    String? tenantId,
+    int limit = 100,
+  }) {
+    final effectiveTenant = _resolveTenantId(tenantId);
     return (_db.select(_db.localSales)
-          ..where((t) => t.status.equals(status))
+          ..where((t) => Expression.and([
+                t.status.equals(status),
+                if (effectiveTenant != null) t.tenantId.equals(effectiveTenant),
+              ]))
           ..orderBy([(t) => OrderingTerm(expression: t.createdAt)])
           ..limit(limit))
         .get();
   }
 
-  Future<int> countByStatus(int status) async {
+  Future<int> countByStatus(int status, {String? tenantId}) async {
+    final effectiveTenant = _resolveTenantId(tenantId);
     final countExpr = _db.localSales.clientSaleId.count();
     final query = _db.selectOnly(_db.localSales)
       ..addColumns([countExpr])
-      ..where(_db.localSales.status.equals(status));
+      ..where(Expression.and([
+        _db.localSales.status.equals(status),
+        if (effectiveTenant != null)
+          _db.localSales.tenantId.equals(effectiveTenant),
+      ]));
     final row = await query.getSingle();
     return row.read(countExpr) ?? 0;
   }

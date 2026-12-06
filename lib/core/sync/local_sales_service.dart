@@ -9,12 +9,19 @@ import '../storage/sync_queue_dao.dart';
 /// Application-level facade over the local sale + queue storage. Controllers
 /// and the sync engine talk to THIS, never to Drift directly.
 class LocalSalesService {
-  LocalSalesService({required LocalDatabase database})
-      : sales = LocalSalesDao(database),
-        queue = SyncQueueDao(database),
-        catalog = CachedCatalogDao(database),
+  LocalSalesService({
+    required LocalDatabase database,
+    String? Function()? tenantIdOf,
+  })  : _tenantIdOf = tenantIdOf,
+        sales = LocalSalesDao(database, tenantIdOf: tenantIdOf),
+        queue = SyncQueueDao(database, tenantIdOf: tenantIdOf),
+        catalog = CachedCatalogDao(database, tenantIdOf: tenantIdOf),
         quickMemory = QuickSaleMemoryDao(database),
-        receipts = LocalReceiptDao(database);
+        receipts = LocalReceiptDao(database, tenantIdOf: tenantIdOf);
+
+  final String? Function()? _tenantIdOf;
+
+  bool get hasTenantScope => _tenantIdOf != null;
 
   final LocalSalesDao sales;
   final SyncQueueDao queue;

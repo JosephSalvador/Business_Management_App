@@ -39,7 +39,9 @@ class WorkspaceRepository {
   WorkspaceRepository({
     required ApiClient apiClient,
     FlutterSecureStorage? storage,
+    String? Function()? tenantIdOf,
   })  : _apiClient = apiClient,
+        _tenantIdOf = tenantIdOf,
         _storage = storage ??
             const FlutterSecureStorage(
               aOptions: AndroidOptions(),
@@ -49,9 +51,18 @@ class WorkspaceRepository {
             );
 
   final ApiClient _apiClient;
+  final String? Function()? _tenantIdOf;
   final FlutterSecureStorage _storage;
 
-  static const _cachedWorkspaceKey = 'jolinx.workspace.cached_selected';
+  static const _cachedWorkspaceKeyPrefix = 'jolinx.workspace.cached_selected';
+
+  String get _cachedWorkspaceKey {
+    final tenantId = _tenantIdOf?.call()?.trim();
+    if (tenantId != null && tenantId.isNotEmpty) {
+      return '$_cachedWorkspaceKeyPrefix.$tenantId';
+    }
+    return _cachedWorkspaceKeyPrefix;
+  }
 
   /// Returns locally cached workspace for instant cold start hydration.
   Future<Workspace?> getCachedWorkspace() async {
@@ -81,7 +92,10 @@ class WorkspaceRepository {
   /// Clears cached workspace on session loss/logout.
   Future<void> clearCachedWorkspace() async {
     try {
-      await _storage.delete(key: _cachedWorkspaceKey);
+      await Future.wait([
+        _storage.delete(key: _cachedWorkspaceKey),
+        _storage.delete(key: _cachedWorkspaceKeyPrefix),
+      ]);
     } catch (_) {
       // Non-fatal
     }
