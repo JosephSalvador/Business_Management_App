@@ -13,6 +13,7 @@ import '../../../settings/data/organization_repository.dart';
 import '../../domain/delivery_note.dart';
 import '../../domain/document_template.dart';
 import '../../domain/invoice.dart';
+import '../widgets/invoice_template_helpers.dart';
 
 final localPdfDocumentGeneratorProvider =
     Provider<LocalPdfDocumentGenerator>((ref) {
@@ -57,45 +58,6 @@ class LocalPdfDocumentGenerator {
     } catch (_) {
       return null;
     }
-  }
-
-  String _resolvePaymentInstructions(
-    CustomerInvoice invoice,
-    Organization? organization,
-    bool isSwahili,
-  ) {
-    if (invoice.paymentInstructions != null &&
-        invoice.paymentInstructions!.trim().isNotEmpty) {
-      return invoice.paymentInstructions!.trim();
-    }
-    if (organization != null && organization.paymentAccounts.isNotEmpty) {
-      return organization.formattedPaymentInstructions;
-    }
-    final lines = <String>[];
-    if (organization?.bankName != null &&
-        organization!.bankName!.trim().isNotEmpty) {
-      lines.add('Bank: ${organization.bankName!.trim()}');
-    }
-    if (organization?.bankAccountName != null &&
-        organization!.bankAccountName!.trim().isNotEmpty) {
-      lines.add('Account Name: ${organization.bankAccountName!.trim()}');
-    }
-    if (organization?.bankAccountNumber != null &&
-        organization!.bankAccountNumber!.trim().isNotEmpty) {
-      lines.add('Account No: ${organization.bankAccountNumber!.trim()}');
-    }
-    if (organization?.bankBranchOrSwift != null &&
-        organization!.bankBranchOrSwift!.trim().isNotEmpty) {
-      lines.add('Branch / SWIFT: ${organization.bankBranchOrSwift!.trim()}');
-    }
-    if (organization?.mobileMoneyDetails != null &&
-        organization!.mobileMoneyDetails!.trim().isNotEmpty) {
-      lines.add('Mobile Money: ${organization.mobileMoneyDetails!.trim()}');
-    }
-    if (lines.isNotEmpty) return lines.join('\n');
-    return isSwahili
-        ? 'Lipa kupitia Benki, Simu (M-Pesa / Tigo Pesa / Airtel Money), au Fedha Taslimu.'
-        : 'Payable via Bank Transfer, Mobile Money, or Cash.';
   }
 
   String _resolveNotes(
@@ -168,8 +130,12 @@ class LocalPdfDocumentGenerator {
     final logoImage = showLogo ? _decodeLogo(organization?.logoBase64) : null;
     final signatureImage = _decodeLogo(organization?.signatureBase64);
     final letterheadImage = _decodeLogo(organization?.letterheadHeaderBase64);
-    final paymentInstructions =
-        _resolvePaymentInstructions(invoice, organization, isSwahili);
+    final paymentDisplay = InvoiceTemplateHelpers.resolveStructuredPayment(
+      invoice,
+      organization,
+      isSwahili: isSwahili,
+    );
+    final paymentInstructions = paymentDisplay.fallbackInstructions;
     final notesAndTerms =
         _resolveNotes(invoice, organization, templateConfig?.footerNotes);
     final signatoryName = (invoice.authorizedSignatoryName?.trim().isNotEmpty ??
@@ -185,7 +151,9 @@ class LocalPdfDocumentGenerator {
         ? invoice.authorizedSignatoryTitle!.trim()
         : ((organization?.authorizedSignatoryTitle?.trim().isNotEmpty ?? false)
             ? organization!.authorizedSignatoryTitle!.trim()
-            : (isSwahili ? 'Sahihi Iliyoidhinishwa' : 'Authorized Signatory'));
+            : (isSwahili
+                ? 'Sahihi na Muhuri Rasmi'
+                : 'Authorized Signature & Stamp'));
 
     final verificationBaseUrl = () {
       try {
@@ -218,28 +186,16 @@ class LocalPdfDocumentGenerator {
                 invoice: invoice,
                 isSwahili: isSwahili,
               )
-            : pw.Container(
-                margin: const pw.EdgeInsets.only(top: 14),
-                padding: const pw.EdgeInsets.only(top: 8),
-                decoration: const pw.BoxDecoration(
-                  border: pw.Border(
-                    top: pw.BorderSide(color: _slate200, width: 0.5),
-                  ),
-                ),
-                child: pw.Row(
-                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                  children: [
-                    pw.Text(
-                      '$orgName  |  ${invoice.documentTitle} #$invNumber',
-                      style: const pw.TextStyle(color: _slate500, fontSize: 8),
-                    ),
-                    pw.Text(
+            : (context.pagesCount > 1
+                ? pw.Container(
+                    margin: const pw.EdgeInsets.only(top: 10),
+                    alignment: pw.Alignment.centerRight,
+                    child: pw.Text(
                       '${isSwahili ? "Ukurasa" : "Page"} ${context.pageNumber} / ${context.pagesCount}',
-                      style: const pw.TextStyle(color: _slate500, fontSize: 8),
+                      style: const pw.TextStyle(color: _slate500, fontSize: 7.5),
                     ),
-                  ],
-                ),
-              ),
+                  )
+                : pw.SizedBox.shrink()),
         build: (context) {
           switch (style) {
             case InvoiceLayoutStyle.modernRibbon:
@@ -257,10 +213,12 @@ class LocalPdfDocumentGenerator {
                 numFmt: numFmt,
                 currency: currency,
                 fmtMoney: fmtMoney,
+                paymentDisplay: paymentDisplay,
                 paymentInstructions: paymentInstructions,
                 notesAndTerms: notesAndTerms,
                 signatoryName: signatoryName,
                 signatoryTitle: signatoryTitle,
+                qrData: qrData,
                 isSwahili: isSwahili,
               );
             case InvoiceLayoutStyle.classicGrid:
@@ -278,10 +236,12 @@ class LocalPdfDocumentGenerator {
                 numFmt: numFmt,
                 currency: currency,
                 fmtMoney: fmtMoney,
+                paymentDisplay: paymentDisplay,
                 paymentInstructions: paymentInstructions,
                 notesAndTerms: notesAndTerms,
                 signatoryName: signatoryName,
                 signatoryTitle: signatoryTitle,
+                qrData: qrData,
                 isSwahili: isSwahili,
               );
             case InvoiceLayoutStyle.customLetterhead:
@@ -297,6 +257,7 @@ class LocalPdfDocumentGenerator {
                 numFmt: numFmt,
                 currency: currency,
                 fmtMoney: fmtMoney,
+                paymentDisplay: paymentDisplay,
                 paymentInstructions: paymentInstructions,
                 notesAndTerms: notesAndTerms,
                 signatoryName: signatoryName,
@@ -319,6 +280,7 @@ class LocalPdfDocumentGenerator {
                 numFmt: numFmt,
                 currency: currency,
                 fmtMoney: fmtMoney,
+                paymentDisplay: paymentDisplay,
                 paymentInstructions: paymentInstructions,
                 notesAndTerms: notesAndTerms,
                 signatoryName: signatoryName,
@@ -349,10 +311,12 @@ class LocalPdfDocumentGenerator {
     required NumberFormat numFmt,
     required String currency,
     required String Function(double) fmtMoney,
+    required StructuredPaymentDisplay paymentDisplay,
     required String paymentInstructions,
     required String notesAndTerms,
     required String signatoryName,
     required String signatoryTitle,
+    required String qrData,
     required bool isSwahili,
   }) {
     final isPrimaryLight = primaryColor.luminance > 0.55;
@@ -682,156 +646,44 @@ class LocalPdfDocumentGenerator {
       ),
       pw.SizedBox(height: 16),
 
-      // Fourth Row: Minimalist Horizontal-Rule Item Table
-      pw.TableHelper.fromTextArray(
-        headers: [
-          isSwahili ? 'Maelezo' : 'Description',
-          isSwahili ? 'Idadi' : 'Quantity',
-          isSwahili ? 'Bei ($currency)' : 'Unit price ($currency)',
-          isSwahili ? 'Jumla ($currency)' : 'Amount ($currency)',
-        ],
-        data: [
-          for (final line in invoice.lines)
-            [
-              line.description,
-              numFmt.format(line.quantity),
-              numFmt.format(line.unitPrice),
-              numFmt.format(line.lineTotal),
-            ],
-        ],
-        border: const pw.TableBorder(
-          bottom: pw.BorderSide(color: _slate200, width: 0.7),
-          horizontalInside: pw.BorderSide(color: _slate200, width: 0.6),
-        ),
-        headerStyle: pw.TextStyle(
-          color: _defaultPrimary,
-          fontSize: 9,
-          fontWeight: pw.FontWeight.bold,
-        ),
-        headerHeight: 22,
-        cellHeight: 22,
-        cellStyle: const pw.TextStyle(color: _defaultPrimary, fontSize: 9),
-        columnWidths: {
-          0: const pw.FlexColumnWidth(4.5),
-          1: const pw.FlexColumnWidth(1.5),
-          2: const pw.FlexColumnWidth(2.0),
-          3: const pw.FlexColumnWidth(2.0),
-        },
-        cellAlignments: {
-          0: pw.Alignment.centerLeft,
-          1: pw.Alignment.centerRight,
-          2: pw.Alignment.centerRight,
-          3: pw.Alignment.centerRight,
-        },
-      ),
-      pw.SizedBox(height: 10),
-
-      // Totals Section
-      _buildTotalRow(
-        isSwahili ? 'Jumla Ndogo (Subtotal):' : 'Subtotal:',
-        fmtMoney(invoice.subtotal),
-      ),
-      if (invoice.discountAmount > 0)
-        _buildTotalRow(
-          isSwahili ? 'Punguzo (Discount):' : 'Discount:',
-          '-${fmtMoney(invoice.discountAmount)}',
-          valueColor: _amber700,
-        ),
-      if (invoice.taxAmount > 0 || invoice.isTaxInvoice)
-        _buildTotalRow(
-          isSwahili ? 'VAT @ 18% (Kodi ya Ongezeko):' : 'VAT @ 18%:',
-          fmtMoney(invoice.taxAmount),
-          valueColor: _defaultPrimary,
-        ),
-      pw.SizedBox(height: 4),
-      _buildTotalRow(
-        isSwahili ? 'Jumla ($currency):' : 'Total ($currency):',
-        fmtMoney(invoice.totalAmount),
-        isBold: true,
-        fontSize: 10.5,
-      ),
-      if (invoice.amountPaid > 0) ...[
-        _buildTotalRow(
-          isSwahili ? 'Imelipwa (Paid):' : 'Amount Paid:',
-          '-${fmtMoney(invoice.amountPaid)}',
-          valueColor: _green700,
-        ),
-        _buildTotalRow(
-          isSwahili ? 'Salio (Balance Due):' : 'Balance Due:',
-          fmtMoney(invoice.balanceDue),
-          isBold: true,
-        ),
-      ],
-
-      _buildPdfPaymentHistoryTable(
+      // Fourth Row: 6-Column Corporate Items Table
+      _buildPdfCorporateItemsTable(
         invoice: invoice,
-        numFmt: numFmt,
+        primaryColor: primaryColor,
         currency: currency,
         isSwahili: isSwahili,
+        darkHeader: false,
       ),
+      pw.SizedBox(height: 12),
 
-      pw.SizedBox(height: 18),
+      // Right-Aligned Totals Card
+      _buildPdfRightAlignedSummaryCard(
+        invoice: invoice,
+        primaryColor: primaryColor,
+        fmtMoney: fmtMoney,
+        isSwahili: isSwahili,
+      ),
+      pw.SizedBox(height: 16),
 
-      // Payment Instructions (Left) + "Issued by, signature:" (Right)
-      pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Expanded(
-            flex: 6,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text(
-                  isSwahili ? 'Maelekezo ya Malipo:' : 'Payment Details:',
-                  style: pw.TextStyle(
-                    color: _slate700,
-                    fontSize: 8.5,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 3),
-                pw.Text(
-                  paymentInstructions,
-                  style: const pw.TextStyle(
-                    color: _slate700,
-                    fontSize: 8.5,
-                    lineSpacing: 1.5,
-                  ),
-                ),
-                if (notesAndTerms.isNotEmpty) ...[
-                  pw.SizedBox(height: 6),
-                  pw.Text(
-                    notesAndTerms,
-                    style: const pw.TextStyle(color: _slate500, fontSize: 8),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          pw.SizedBox(width: 14),
-          pw.Expanded(
-            flex: 4,
-            child: _buildPdfHandStampedSignatoryBlock(
-              headerText: isSwahili
-                  ? 'Imetolewa na, sahihi:'
-                  : 'Issued by, signature:',
-              headerColor: _defaultPrimary,
-              headerFontSize: 8.5,
-              signatureImage: signatureImage,
-              signatoryName: signatoryName,
-              signatoryTitle: signatoryTitle,
-              footerCaption: signatoryTitle,
-              primaryColor: _defaultPrimary,
-              lineColor: _slate200,
-              lineWidth: 128,
-              alignRight: true,
-              seed: invoice.displayNumber(),
-              stampHeight: 78,
-              stampMaxWidth: 124,
-              showItalicNameWhenNoImage: true,
-            ),
-          ),
-        ],
+      // Lower 2-Column Split: Payment Instructions / Settlement (Left) + Centered Floating Stamp (Right)
+      _buildPdfLowerPaymentAndStampSplit(
+        invoice: invoice,
+        invNumber: invNumber,
+        paymentDisplay: paymentDisplay,
+        paymentInstructions: paymentInstructions,
+        notesAndTerms: notesAndTerms,
+        currency: currency,
+        isSwahili: isSwahili,
+        primaryColor: primaryColor,
+        signatureImage: signatureImage,
+        signatoryName: signatoryName,
+        signatoryTitle: signatoryTitle,
+      ),
+      pw.SizedBox(height: 14),
+      _buildPdfDashedVerificationFooter(
+        invNumber: invNumber,
+        qrData: qrData,
+        isSwahili: isSwahili,
       ),
     ];
   }
@@ -921,10 +773,12 @@ class LocalPdfDocumentGenerator {
     required NumberFormat numFmt,
     required String currency,
     required String Function(double) fmtMoney,
+    required StructuredPaymentDisplay paymentDisplay,
     required String paymentInstructions,
     required String notesAndTerms,
     required String signatoryName,
     required String signatoryTitle,
+    required String qrData,
     required bool isSwahili,
   }) {
     final invNumber = invoice.displayNumber(organization?.invoicePrefix);
@@ -1062,13 +916,20 @@ class LocalPdfDocumentGenerator {
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
-                  pw.Text(
-                    '${isSwahili ? "Tarehe" : "Date"}: ${slashDateFmt.format(invoice.issueDate.toLocal())}',
-                    style: pw.TextStyle(
-                      color: _defaultPrimary,
-                      fontSize: 9,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
+                  pw.SizedBox(height: 4),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(
+                        '${isSwahili ? "Tarehe" : "Date"}: ${slashDateFmt.format(invoice.issueDate.toLocal())}',
+                        style: pw.TextStyle(
+                          color: _defaultPrimary,
+                          fontSize: 9,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                      _buildPdfBillingCurrencyPill(currency, isSwahili),
+                    ],
                   ),
                 ],
               ),
@@ -1077,130 +938,52 @@ class LocalPdfDocumentGenerator {
         ),
       ),
       pw.SizedBox(height: 12),
-      pw.TableHelper.fromTextArray(
-        headers: [
-          '#',
-          isSwahili ? 'Bidhaa / Maelezo' : 'Description',
-          isSwahili ? 'Idadi' : 'Qty',
-          isSwahili ? 'Bei ($currency)' : 'Rate',
-          isSwahili ? 'Jumla ($currency)' : 'Amount',
-        ],
-        data: [
-          for (var i = 0; i < invoice.lines.length; i++)
-            [
-              '${i + 1}',
-              invoice.lines[i].description,
-              numFmt.format(invoice.lines[i].quantity),
-              numFmt.format(invoice.lines[i].unitPrice),
-              numFmt.format(invoice.lines[i].lineTotal),
-            ],
-        ],
-        border: pw.TableBorder.all(color: primaryColor, width: 0.8),
-        headerStyle: pw.TextStyle(
-          color: PdfColors.white,
-          fontSize: 8.5,
-          fontWeight: pw.FontWeight.bold,
-        ),
-        headerDecoration: pw.BoxDecoration(color: primaryColor),
-        headerHeight: 22,
-        cellHeight: 20,
-        cellStyle: const pw.TextStyle(color: _defaultPrimary, fontSize: 8.5),
-        columnWidths: {
-          0: const pw.FixedColumnWidth(24),
-          1: const pw.FlexColumnWidth(4.2),
-          2: const pw.FlexColumnWidth(1.3),
-          3: const pw.FlexColumnWidth(1.8),
-          4: const pw.FlexColumnWidth(2.0),
-        },
-        cellAlignments: {
-          0: pw.Alignment.center,
-          1: pw.Alignment.centerLeft,
-          2: pw.Alignment.centerRight,
-          3: pw.Alignment.centerRight,
-          4: pw.Alignment.centerRight,
-        },
-      ),
-      pw.Container(
-        padding: const pw.EdgeInsets.all(10),
-        decoration: pw.BoxDecoration(
-          color: _slate50,
-          border: pw.Border.all(color: primaryColor, width: 0.8),
-        ),
-        child: pw.Column(
-          children: [
-            _buildTotalRow(
-              isSwahili ? 'Jumla Ndogo (Subtotal):' : 'Subtotal:',
-              fmtMoney(invoice.subtotal),
-            ),
-            if (invoice.discountAmount > 0)
-              _buildTotalRow(
-                isSwahili ? 'Punguzo (Discount):' : 'Discount:',
-                '-${fmtMoney(invoice.discountAmount)}',
-                valueColor: _amber700,
-              ),
-            if (invoice.taxAmount > 0 || invoice.isTaxInvoice)
-              _buildTotalRow(
-                isSwahili ? 'VAT @ 18% (Kodi ya Ongezeko):' : 'VAT @ 18%:',
-                fmtMoney(invoice.taxAmount),
-                valueColor: primaryColor,
-              ),
-            _buildTotalRow(
-              isSwahili ? 'JUMLA KUU ($currency):' : 'TOTAL ($currency):',
-              fmtMoney(invoice.totalAmount),
-              isBold: true,
-              fontSize: 10.5,
-              valueColor: primaryColor,
-            ),
-            if (invoice.amountPaid > 0) ...[
-              _buildTotalRow(
-                isSwahili ? 'Imelipwa (Paid):' : 'Amount Paid:',
-                '-${fmtMoney(invoice.amountPaid)}',
-                valueColor: _green700,
-              ),
-              _buildTotalRow(
-                isSwahili ? 'Salio (Balance Due):' : 'Balance Due:',
-                fmtMoney(invoice.balanceDue),
-                isBold: true,
-              ),
-            ],
-          ],
-        ),
-      ),
-      _buildPdfPaymentHistoryTable(
+      _buildPdfCorporateItemsTable(
         invoice: invoice,
-        numFmt: numFmt,
+        primaryColor: primaryColor,
         currency: currency,
+        isSwahili: isSwahili,
+        borderedGrid: true,
+      ),
+      pw.SizedBox(height: 10),
+      _buildPdfRightAlignedSummaryCard(
+        invoice: invoice,
+        primaryColor: primaryColor,
+        fmtMoney: fmtMoney,
         isSwahili: isSwahili,
       ),
       pw.SizedBox(height: 12),
-      pw.Text(
-        paymentInstructions,
-        style: const pw.TextStyle(color: _slate700, fontSize: 8.5),
+      _buildPdfPaymentAndSettlementLeftColumn(
+        invoice: invoice,
+        invNumber: invNumber,
+        paymentDisplay: paymentDisplay,
+        paymentInstructions: paymentInstructions,
+        notesAndTerms: notesAndTerms,
+        currency: currency,
+        isSwahili: isSwahili,
       ),
-      pw.SizedBox(height: 22),
+      pw.SizedBox(height: 18),
       pw.Row(
         crossAxisAlignment: pw.CrossAxisAlignment.end,
         children: [
           pw.Expanded(
             child: _buildPdfHandStampedSignatoryBlock(
               signatureImage: signatureImage,
-              signatoryName: '',
+              signatoryName: signatoryName,
               signatoryTitle: signatoryTitle,
-              footerCaption: isSwahili
-                  ? 'Imetolewa Na (Sahihi & Muhuri)'
-                  : 'Prepared & Authorized By',
+              footerCaption: signatoryTitle,
               primaryColor: primaryColor,
               lineColor: primaryColor,
-              alignRight: false,
+              alignCenter: true,
               seed: invoice.displayNumber(),
-              stampHeight: 74,
-              stampMaxWidth: 120,
+              stampHeight: 78,
+              stampMaxWidth: 124,
             ),
           ),
           pw.SizedBox(width: 24),
           pw.Expanded(
             child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              crossAxisAlignment: pw.CrossAxisAlignment.center,
               children: [
                 pw.SizedBox(height: 24),
                 pw.Divider(color: primaryColor, thickness: 0.8),
@@ -1219,6 +1002,12 @@ class LocalPdfDocumentGenerator {
           ),
         ],
       ),
+      pw.SizedBox(height: 14),
+      _buildPdfDashedVerificationFooter(
+        invNumber: invNumber,
+        qrData: qrData,
+        isSwahili: isSwahili,
+      ),
     ];
   }
 
@@ -1235,6 +1024,7 @@ class LocalPdfDocumentGenerator {
     required NumberFormat numFmt,
     required String currency,
     required String Function(double) fmtMoney,
+    required StructuredPaymentDisplay paymentDisplay,
     required String paymentInstructions,
     required String notesAndTerms,
     required String signatoryName,
@@ -1267,6 +1057,7 @@ class LocalPdfDocumentGenerator {
         numFmt: numFmt,
         currency: currency,
         fmtMoney: fmtMoney,
+        paymentDisplay: paymentDisplay,
         paymentInstructions: paymentInstructions,
         notesAndTerms: notesAndTerms,
         signatoryName: signatoryName,
@@ -1279,7 +1070,7 @@ class LocalPdfDocumentGenerator {
     ];
   }
 
-  // ── 1D. EXECUTIVE CORPORATE PDF BODY ──
+  // ── 1D. EXECUTIVE CORPORATE PDF BODY (Matches Jolinx Unpaid & Paid Standard) ──
   List<pw.Widget> _buildExecutiveCorporatePdfBody({
     required CustomerInvoice invoice,
     required Organization? organization,
@@ -1294,6 +1085,7 @@ class LocalPdfDocumentGenerator {
     required NumberFormat numFmt,
     required String currency,
     required String Function(double) fmtMoney,
+    required StructuredPaymentDisplay paymentDisplay,
     required String paymentInstructions,
     required String notesAndTerms,
     required String signatoryName,
@@ -1303,25 +1095,31 @@ class LocalPdfDocumentGenerator {
     bool omitSellerHeader = false,
   }) {
     final invNumber = invoice.displayNumber(organization?.invoicePrefix);
+    final orgContactParts = <String>[
+      if (organization?.phone != null &&
+          organization!.phone!.trim().isNotEmpty)
+        'Tel: ${organization.phone!.trim()}',
+      if (organization?.email != null &&
+          organization!.email!.trim().isNotEmpty)
+        organization.email!.trim(),
+    ];
+    final billToMetaParts = <String>[
+      if (invoice.customerAttention != null &&
+          invoice.customerAttention!.trim().isNotEmpty)
+        'Attn: ${invoice.customerAttention!.trim()}',
+      if (invoice.customerAddress != null &&
+          invoice.customerAddress!.trim().isNotEmpty)
+        invoice.customerAddress!.trim(),
+    ];
+
     return [
       if (!omitSellerHeader) ...[
-        // Header Accent Ribbon
-        pw.Container(
-          height: 5,
-          decoration: pw.BoxDecoration(
-            color: primaryColor,
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(2)),
-          ),
-        ),
-        pw.SizedBox(height: 14),
-
-        // Header Title and Organization Info
         pw.Row(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Expanded(
-              flex: 6,
+              flex: 12,
               child: pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
@@ -1329,34 +1127,28 @@ class LocalPdfDocumentGenerator {
                     if (logoImage != null)
                       pw.Container(
                         constraints: const pw.BoxConstraints(
-                          maxWidth: 140,
-                          maxHeight: 65,
+                          maxWidth: 110,
+                          maxHeight: 54,
                         ),
-                        margin: const pw.EdgeInsets.only(right: 12),
-                        padding: const pw.EdgeInsets.all(3),
-                        decoration: pw.BoxDecoration(
-                          border: pw.Border.all(color: _slate200, width: 0.8),
-                          borderRadius:
-                              const pw.BorderRadius.all(pw.Radius.circular(6)),
-                        ),
+                        margin: const pw.EdgeInsets.only(right: 10),
                         child: pw.Image(logoImage, fit: pw.BoxFit.contain),
                       )
                     else
                       pw.Container(
                         width: 44,
                         height: 44,
-                        margin: const pw.EdgeInsets.only(right: 12),
+                        margin: const pw.EdgeInsets.only(right: 10),
                         alignment: pw.Alignment.center,
                         decoration: pw.BoxDecoration(
                           color: primaryColor,
                           borderRadius:
-                              const pw.BorderRadius.all(pw.Radius.circular(6)),
+                              const pw.BorderRadius.all(pw.Radius.circular(8)),
                         ),
                         child: pw.Text(
                           initials,
                           style: pw.TextStyle(
                             color: PdfColors.white,
-                            fontSize: 15,
+                            fontSize: 14,
                             fontWeight: pw.FontWeight.bold,
                           ),
                         ),
@@ -1370,36 +1162,10 @@ class LocalPdfDocumentGenerator {
                           orgName.toUpperCase(),
                           style: pw.TextStyle(
                             color: primaryColor,
-                            fontSize: 15,
+                            fontSize: 13.5,
                             fontWeight: pw.FontWeight.bold,
                           ),
                         ),
-                        if (organization?.taxId != null &&
-                            organization!.taxId!.trim().isNotEmpty)
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(top: 2),
-                            child: pw.Text(
-                              'TIN: ${organization.taxId!.trim()}',
-                              style: pw.TextStyle(
-                                color: secondaryColor,
-                                fontSize: 9.5,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        if (organization?.vrn != null &&
-                            organization!.vrn!.trim().isNotEmpty)
-                          pw.Padding(
-                            padding: const pw.EdgeInsets.only(top: 2),
-                            child: pw.Text(
-                              'VRN: ${organization.vrn!.trim()}',
-                              style: pw.TextStyle(
-                                color: secondaryColor,
-                                fontSize: 9.5,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
-                            ),
-                          ),
                         if (organization?.address != null &&
                             organization!.address!.trim().isNotEmpty)
                           pw.Padding(
@@ -1407,27 +1173,46 @@ class LocalPdfDocumentGenerator {
                             child: pw.Text(
                               organization.address!.trim(),
                               style: const pw.TextStyle(
-                                color: _slate700,
-                                fontSize: 9,
+                                color: _slate500,
+                                fontSize: 8.5,
                               ),
                             ),
                           ),
-                        if (organization?.phone != null &&
-                            organization!.phone!.trim().isNotEmpty)
-                          pw.Text(
-                            'Tel: ${organization.phone!.trim()}',
-                            style: const pw.TextStyle(
-                              color: _slate700,
-                              fontSize: 9,
+                        if (orgContactParts.isNotEmpty)
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(top: 1.5),
+                            child: pw.Text(
+                              orgContactParts.join(' | '),
+                              style: const pw.TextStyle(
+                                color: _slate500,
+                                fontSize: 8.5,
+                              ),
                             ),
                           ),
-                        if (organization?.email != null &&
-                            organization!.email!.trim().isNotEmpty)
-                          pw.Text(
-                            organization.email!.trim(),
-                            style: const pw.TextStyle(
-                              color: _slate700,
-                              fontSize: 9,
+                        if (organization?.taxId != null &&
+                            organization!.taxId!.trim().isNotEmpty)
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(top: 1.5),
+                            child: pw.Text(
+                              'TIN: ${organization.taxId!.trim()}',
+                              style: pw.TextStyle(
+                                color: _slate700,
+                                fontSize: 8.5,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        if (organization?.vrn != null &&
+                            organization!.vrn!.trim().isNotEmpty)
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.only(top: 1),
+                            child: pw.Text(
+                              'VRN: ${organization.vrn!.trim()}',
+                              style: pw.TextStyle(
+                                color: _slate700,
+                                fontSize: 8.5,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
                             ),
                           ),
                       ],
@@ -1437,349 +1222,125 @@ class LocalPdfDocumentGenerator {
               ),
             ),
             pw.SizedBox(width: 12),
-            pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: pw.BoxDecoration(
-                    color: primaryColor,
-                    borderRadius:
-                        const pw.BorderRadius.all(pw.Radius.circular(4)),
-                  ),
-                  child: pw.Text(
-                    invoice.documentTitle.toUpperCase(),
-                    style: pw.TextStyle(
-                      color: PdfColors.white,
-                      fontSize: 12,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                ),
-                pw.SizedBox(height: 4),
-                pw.Text(
-                  '#$invNumber',
-                  style: pw.TextStyle(
-                    color: _slate700,
-                    fontSize: 11.5,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 2),
-                pw.Text(
-                  '${isSwahili ? "Tarehe" : "Issue Date"}: ${dateFmt.format(invoice.issueDate.toLocal())}',
-                  style: const pw.TextStyle(color: _slate500, fontSize: 8.5),
-                ),
-                if (invoice.dueDate != null)
-                  pw.Text(
-                    '${isSwahili ? "Mwisho" : "Due Date"}: ${dateFmt.format(invoice.dueDate!.toLocal())}',
-                    style: pw.TextStyle(
-                      color: invoice.isOverdue ? _red700 : _slate500,
-                      fontSize: 8.5,
-                      fontWeight: invoice.isOverdue
-                          ? pw.FontWeight.bold
-                          : pw.FontWeight.normal,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-        pw.SizedBox(height: 14),
-      ],
-
-      // Bill To & Terms Card
-      pw.Container(
-        padding: const pw.EdgeInsets.all(12),
-        decoration: pw.BoxDecoration(
-          color: _slate50,
-          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-          border: pw.Border.all(color: _slate200, width: 0.6),
-        ),
-        child: pw.Row(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
             pw.Expanded(
+              flex: 9,
               child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
-                  pw.Text(
-                    isSwahili
-                        ? 'KWA MTEJA / MPOKEAJI (BILL TO):'
-                        : 'BILL TO (RECEIVER):',
-                    style: pw.TextStyle(
-                      color: _slate500,
-                      fontSize: 8,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.end,
+                    crossAxisAlignment: pw.CrossAxisAlignment.center,
+                    children: [
+                      pw.Text(
+                        invoice.documentTitle.toUpperCase(),
+                        style: pw.TextStyle(
+                          color: primaryColor,
+                          fontSize: 18,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                      pw.SizedBox(width: 6),
+                      _buildPdfStatusPill(invoice, secondaryColor, isSwahili),
+                    ],
                   ),
-                  pw.SizedBox(height: 3),
-                  pw.Text(
-                    invoice.customerLabel,
-                    style: pw.TextStyle(
-                      color: primaryColor,
-                      fontSize: 12.5,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
+                  pw.SizedBox(height: 6),
+                  _buildPdfMetaPair(
+                    isSwahili ? 'Na. ya Ankara:' : 'Invoice No:',
+                    '#$invNumber',
                   ),
-                  if (invoice.customerAttention != null &&
-                      invoice.customerAttention!.trim().isNotEmpty)
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.only(top: 2),
-                      child: pw.Text(
-                        'Attn: ${invoice.customerAttention!.trim()}',
-                        style: pw.TextStyle(
-                          color: _slate700,
-                          fontSize: 9,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
+                  _buildPdfMetaPair(
+                    isSwahili ? 'Tarehe:' : 'Issue Date:',
+                    dateFmt.format(invoice.issueDate.toLocal()),
+                  ),
+                  if (invoice.dueDate != null)
+                    _buildPdfMetaPair(
+                      isSwahili ? 'Mwisho:' : 'Due Date:',
+                      dateFmt.format(invoice.dueDate!.toLocal()),
                     ),
-                  if (invoice.customerAddress != null &&
-                      invoice.customerAddress!.trim().isNotEmpty)
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.only(top: 1.5),
-                      child: pw.Text(
-                        invoice.customerAddress!.trim(),
-                        style: const pw.TextStyle(
-                          color: _slate700,
-                          fontSize: 9,
-                        ),
-                      ),
+                  if (invoice.paymentTerms != null &&
+                      invoice.paymentTerms!.trim().isNotEmpty)
+                    _buildPdfMetaPair(
+                      isSwahili ? 'Masharti:' : 'Terms:',
+                      invoice.paymentTerms!.trim(),
                     ),
-                  if (invoice.customerPhone != null &&
-                      invoice.customerPhone!.trim().isNotEmpty)
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.only(top: 1.5),
-                      child: pw.Text(
-                        'Tel: ${invoice.customerPhone!.trim()}',
-                        style: const pw.TextStyle(
-                          color: _slate700,
-                          fontSize: 9,
-                        ),
-                      ),
-                    ),
-                  if (invoice.customerEmail != null &&
-                      invoice.customerEmail!.trim().isNotEmpty)
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.only(top: 1.5),
-                      child: pw.Text(
-                        'Email: ${invoice.customerEmail!.trim()}',
-                        style: const pw.TextStyle(
-                          color: _slate700,
-                          fontSize: 9,
-                        ),
-                      ),
-                    ),
-                  if (invoice.customerTin != null &&
-                      invoice.customerTin!.trim().isNotEmpty)
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.only(top: 2),
-                      child: pw.Text(
-                        'TIN: ${invoice.customerTin!.trim()}',
-                        style: pw.TextStyle(
-                          color: secondaryColor,
-                          fontSize: 9,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  if (invoice.customerVrn != null &&
-                      invoice.customerVrn!.trim().isNotEmpty)
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.only(top: 2),
-                      child: pw.Text(
-                        'VRN: ${invoice.customerVrn!.trim()}',
-                        style: pw.TextStyle(
-                          color: secondaryColor,
-                          fontSize: 9,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
-                      ),
+                  if (invoice.referenceNumber != null &&
+                      invoice.referenceNumber!.trim().isNotEmpty)
+                    _buildPdfMetaPair(
+                      isSwahili ? 'Kumbukumbu:' : 'Ref / PO:',
+                      invoice.referenceNumber!.trim(),
                     ),
                 ],
               ),
             ),
-            pw.SizedBox(width: 12),
+          ],
+        ),
+        pw.SizedBox(height: 10),
+        pw.Divider(color: _slate200, thickness: 0.7),
+        pw.SizedBox(height: 10),
+      ] else ...[
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Row(
+              children: [
+                pw.Text(
+                  invoice.documentTitle.toUpperCase(),
+                  style: pw.TextStyle(
+                    color: primaryColor,
+                    fontSize: 16,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(width: 6),
+                _buildPdfStatusPill(invoice, secondaryColor, isSwahili),
+              ],
+            ),
             pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.end,
               children: [
-                if (invoice.referenceNumber != null &&
-                    invoice.referenceNumber!.trim().isNotEmpty)
-                  pw.Text(
-                    '${isSwahili ? "Kumbukumbu" : "Ref / PO"}: ${invoice.referenceNumber!.trim()}',
-                    style: pw.TextStyle(
-                      color: _slate700,
-                      fontSize: 9,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                if (invoice.paymentTerms != null &&
-                    invoice.paymentTerms!.trim().isNotEmpty)
-                  pw.Padding(
-                    padding: const pw.EdgeInsets.only(top: 2),
-                    child: pw.Text(
-                      '${isSwahili ? "Masharti" : "Terms"}: ${invoice.paymentTerms!.trim()}',
-                      style: const pw.TextStyle(
-                        color: _slate500,
-                        fontSize: 8.5,
-                      ),
-                    ),
-                  ),
-                pw.SizedBox(height: 6),
-                pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: pw.BoxDecoration(
-                    color: invoice.status == InvoiceStatus.paid
-                        ? const PdfColor.fromInt(0xFFDCFCE7)
-                        : (invoice.status == InvoiceStatus.partiallyPaid
-                            ? const PdfColor.fromInt(0xFFFEF3C7)
-                            : const PdfColor.fromInt(0xFFFEE2E2)),
-                    borderRadius:
-                        const pw.BorderRadius.all(pw.Radius.circular(4)),
-                  ),
-                  child: pw.Text(
-                    invoice.status == InvoiceStatus.paid
-                        ? (isSwahili ? 'IMELIPWA' : 'PAID')
-                        : invoice.status == InvoiceStatus.partiallyPaid
-                            ? (isSwahili ? 'IMELIPWA NUSU' : 'PARTIAL')
-                            : (isSwahili ? 'INASUBIRI MALIPO' : 'UNPAID'),
-                    style: pw.TextStyle(
-                      fontSize: 8,
-                      fontWeight: pw.FontWeight.bold,
-                      color: invoice.status == InvoiceStatus.paid
-                          ? _green700
-                          : (invoice.status == InvoiceStatus.partiallyPaid
-                              ? _amber700
-                              : _red700),
-                    ),
-                  ),
+                _buildPdfMetaPair('Invoice No:', '#$invNumber'),
+                _buildPdfMetaPair(
+                  'Issue Date:',
+                  dateFmt.format(invoice.issueDate.toLocal()),
                 ),
               ],
             ),
           ],
         ),
-      ),
-      pw.SizedBox(height: 14),
+        pw.SizedBox(height: 10),
+      ],
 
-      // Items Table
-      pw.TableHelper.fromTextArray(
-        headers: [
-          '#',
-          isSwahili ? 'Bidhaa / Huduma' : 'Item Description',
-          isSwahili ? 'Kipimo' : 'Unit',
-          isSwahili ? 'Idadi' : 'Qty',
-          isSwahili ? 'Bei ($currency)' : 'Unit Price',
-          isSwahili ? 'Punguzo' : 'Discount',
-          isSwahili ? 'Jumla ($currency)' : 'Line Total',
-        ],
-        data: [
-          for (var i = 0; i < invoice.lines.length; i++)
-            [
-              '${i + 1}',
-              invoice.lines[i].description,
-              invoice.lines[i].unitOfMeasure.isNotEmpty
-                  ? invoice.lines[i].unitOfMeasure
-                  : 'Pcs',
-              numFmt.format(invoice.lines[i].quantity),
-              numFmt.format(invoice.lines[i].unitPrice),
-              invoice.lines[i].discountAmount > 0
-                  ? '-${numFmt.format(invoice.lines[i].discountAmount)}'
-                  : '-',
-              numFmt.format(invoice.lines[i].lineTotal),
-            ],
-        ],
-        border: pw.TableBorder.all(color: _slate200, width: 0.5),
-        headerStyle: pw.TextStyle(
-          color: PdfColors.white,
-          fontSize: 8.5,
-          fontWeight: pw.FontWeight.bold,
-        ),
-        headerDecoration: pw.BoxDecoration(color: primaryColor),
-        headerHeight: 24,
-        cellHeight: 22,
-        cellStyle: const pw.TextStyle(color: _slate700, fontSize: 8.5),
-        columnWidths: {
-          0: const pw.FixedColumnWidth(24),
-          1: const pw.FlexColumnWidth(3.5),
-          2: const pw.FlexColumnWidth(1.0),
-          3: const pw.FlexColumnWidth(0.9),
-          4: const pw.FlexColumnWidth(1.4),
-          5: const pw.FlexColumnWidth(1.1),
-          6: const pw.FlexColumnWidth(1.5),
-        },
-        cellAlignments: {
-          0: pw.Alignment.center,
-          1: pw.Alignment.centerLeft,
-          2: pw.Alignment.center,
-          3: pw.Alignment.centerRight,
-          4: pw.Alignment.centerRight,
-          5: pw.Alignment.centerRight,
-          6: pw.Alignment.centerRight,
-        },
-        oddRowDecoration: const pw.BoxDecoration(color: _slate50),
-      ),
-      pw.SizedBox(height: 14),
-
-      // Financial Summary + Payment Instructions
-      pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          // Payment Instructions & Terms
-          pw.Expanded(
-            flex: 6,
-            child: pw.Container(
-              padding: const pw.EdgeInsets.all(10),
-              decoration: pw.BoxDecoration(
-                color: _slate50,
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                border: pw.Border.all(color: _slate200, width: 0.6),
-              ),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    isSwahili
-                        ? 'MAELEKEZO YA MALIPO (PAYMENT DETAILS)'
-                        : 'PAYMENT INSTRUCTIONS',
-                    style: pw.TextStyle(
-                      color: primaryColor,
-                      fontSize: 8.5,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  pw.SizedBox(height: 4),
-                  pw.Text(
-                    paymentInstructions,
-                    style: const pw.TextStyle(
-                      color: _slate700,
-                      fontSize: 8.5,
-                      lineSpacing: 2,
-                    ),
-                  ),
-                  pw.SizedBox(height: 4),
-                  pw.Text(
-                    isSwahili
-                        ? 'Taja namba ya ankara #$invNumber unapofanya malipo.'
-                        : 'Please quote Invoice #$invNumber when making payment.',
-                    style: pw.TextStyle(
-                      color: secondaryColor,
-                      fontSize: 8,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  if (notesAndTerms.isNotEmpty) ...[
-                    pw.SizedBox(height: 8),
-                    pw.Divider(color: _slate200, thickness: 0.5),
+      // Bill To Card + Right-Side Billing Currency Badge
+      pw.ClipRRect(
+        horizontalRadius: 6,
+        verticalRadius: 6,
+        child: pw.Container(
+          decoration: pw.BoxDecoration(
+            color: _slate50,
+            border: pw.Border(
+              left: pw.BorderSide(color: primaryColor, width: 3.5),
+              top: const pw.BorderSide(color: _slate200, width: 0.6),
+              right: const pw.BorderSide(color: _slate200, width: 0.6),
+              bottom: const pw.BorderSide(color: _slate200, width: 0.6),
+            ),
+          ),
+          padding: const pw.EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
                     pw.Text(
-                      isSwahili ? 'MASHARTI NA MAELEZO:' : 'TERMS & NOTES:',
+                      isSwahili
+                          ? 'KWA MTEJA (BILL TO)'
+                          : 'BILL TO (RECEIVER)',
                       style: pw.TextStyle(
                         color: _slate500,
                         fontSize: 7.5,
@@ -1788,169 +1349,837 @@ class LocalPdfDocumentGenerator {
                     ),
                     pw.SizedBox(height: 2),
                     pw.Text(
-                      notesAndTerms,
-                      style: const pw.TextStyle(
-                        color: _slate700,
-                        fontSize: 8,
+                      invoice.customerLabel,
+                      style: pw.TextStyle(
+                        color: primaryColor,
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
                       ),
                     ),
+                    if (billToMetaParts.isNotEmpty)
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(top: 1.5),
+                        child: pw.Text(
+                          billToMetaParts.join(' | '),
+                          style: const pw.TextStyle(
+                            color: _slate700,
+                            fontSize: 8.5,
+                          ),
+                        ),
+                      ),
+                    if ((invoice.customerPhone?.trim().isNotEmpty ?? false) ||
+                        (invoice.customerEmail?.trim().isNotEmpty ?? false) ||
+                        (invoice.customerTin?.trim().isNotEmpty ?? false) ||
+                        (invoice.customerVrn?.trim().isNotEmpty ?? false))
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(top: 2),
+                        child: pw.Wrap(
+                          spacing: 10,
+                          children: [
+                            if (invoice.customerPhone != null &&
+                                invoice.customerPhone!.trim().isNotEmpty)
+                              pw.Text(
+                                'Tel: ${invoice.customerPhone!.trim()}',
+                                style: const pw.TextStyle(
+                                  color: _slate700,
+                                  fontSize: 8,
+                                ),
+                              ),
+                            if (invoice.customerEmail != null &&
+                                invoice.customerEmail!.trim().isNotEmpty)
+                              pw.Text(
+                                invoice.customerEmail!.trim(),
+                                style: const pw.TextStyle(
+                                  color: _slate700,
+                                  fontSize: 8,
+                                ),
+                              ),
+                            if (invoice.customerTin != null &&
+                                invoice.customerTin!.trim().isNotEmpty)
+                              pw.Text(
+                                'TIN: ${invoice.customerTin!.trim()}',
+                                style: pw.TextStyle(
+                                  color: secondaryColor,
+                                  fontSize: 8,
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
+                              ),
+                            if (invoice.customerVrn != null &&
+                                invoice.customerVrn!.trim().isNotEmpty)
+                              pw.Text(
+                                'VRN: ${invoice.customerVrn!.trim()}',
+                                style: pw.TextStyle(
+                                  color: secondaryColor,
+                                  fontSize: 8,
+                                  fontWeight: pw.FontWeight.bold,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                   ],
-                ],
+                ),
               ),
+              pw.SizedBox(width: 10),
+              _buildPdfBillingCurrencyPill(currency, isSwahili),
+            ],
+          ),
+        ),
+      ),
+      pw.SizedBox(height: 14),
+
+      // 6-Column Itemised Table
+      _buildPdfCorporateItemsTable(
+        invoice: invoice,
+        primaryColor: primaryColor,
+        currency: currency,
+        isSwahili: isSwahili,
+      ),
+      pw.SizedBox(height: 12),
+
+      // Compact Right-Aligned Totals Card
+      _buildPdfRightAlignedSummaryCard(
+        invoice: invoice,
+        primaryColor: primaryColor,
+        fmtMoney: fmtMoney,
+        isSwahili: isSwahili,
+      ),
+      pw.SizedBox(height: 16),
+
+      // 2-Column Split: Payment / History / Settlement (Left) + Centered Floating Stamp (Right)
+      _buildPdfLowerPaymentAndStampSplit(
+        invoice: invoice,
+        invNumber: invNumber,
+        paymentDisplay: paymentDisplay,
+        paymentInstructions: paymentInstructions,
+        notesAndTerms: notesAndTerms,
+        currency: currency,
+        isSwahili: isSwahili,
+        primaryColor: primaryColor,
+        signatureImage: signatureImage,
+        signatoryName: signatoryName,
+        signatoryTitle: signatoryTitle,
+      ),
+      pw.SizedBox(height: 14),
+
+      // Bottom Verification Dashed Footer Bar
+      _buildPdfDashedVerificationFooter(
+        invNumber: invNumber,
+        qrData: qrData,
+        isSwahili: isSwahili,
+      ),
+    ];
+  }
+
+  pw.Widget _buildPdfMetaPair(String label, String value) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 1.5),
+      child: pw.Row(
+        mainAxisSize: pw.MainAxisSize.min,
+        children: [
+          pw.Text(
+            '$label  ',
+            style: const pw.TextStyle(color: _slate500, fontSize: 8.5),
+          ),
+          pw.Text(
+            value,
+            style: pw.TextStyle(
+              color: _defaultPrimary,
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
             ),
           ),
-          pw.SizedBox(width: 14),
-          // Totals Table
-          pw.Expanded(
-            flex: 5,
-            child: pw.Container(
-              padding: const pw.EdgeInsets.all(10),
-              decoration: pw.BoxDecoration(
-                color: _slate50,
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                border: pw.Border.all(color: _slate200, width: 0.6),
+        ],
+      ),
+    );
+  }
+
+  pw.Widget _buildPdfStatusPill(
+    CustomerInvoice invoice,
+    PdfColor secondaryColor,
+    bool isSwahili,
+  ) {
+    PdfColor bg = const PdfColor.fromInt(0xFFFEF3C7);
+    PdfColor border = const PdfColor.fromInt(0xFFF59E0B);
+    PdfColor fg = _amber700;
+    String text = isSwahili ? 'INASUBIRI' : 'UNPAID';
+
+    if (invoice.status == InvoiceStatus.paid) {
+      bg = const PdfColor.fromInt(0xFFDCFCE7);
+      border = const PdfColor.fromInt(0xFF4ADE80);
+      fg = _green700;
+      text = isSwahili ? 'IMELIPWA' : 'PAID';
+    } else if (invoice.status == InvoiceStatus.partiallyPaid) {
+      bg = const PdfColor.fromInt(0xFFF1F5F9);
+      border = secondaryColor;
+      fg = secondaryColor;
+      text = isSwahili ? 'IMELIPWA NUSU' : 'PARTIAL';
+    } else if (invoice.status == InvoiceStatus.voided) {
+      bg = _slate100;
+      border = _slate200;
+      fg = _slate500;
+      text = isSwahili ? 'IMEFUTWA' : 'VOID';
+    } else if (invoice.isOverdue) {
+      bg = const PdfColor.fromInt(0xFFFEE2E2);
+      border = const PdfColor.fromInt(0xFFF87171);
+      fg = _red700;
+      text = isSwahili ? 'IMECHELEWA' : 'OVERDUE';
+    }
+
+    return pw.Container(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: pw.BoxDecoration(
+        color: bg,
+        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+        border: pw.Border.all(color: border, width: 0.7),
+      ),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(
+          color: fg,
+          fontSize: 7.5,
+          fontWeight: pw.FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  pw.Widget _buildPdfBillingCurrencyPill(String currency, bool isSwahili) {
+    final pillText = InvoiceTemplateHelpers.formatBillingCurrencyPill(currency);
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.end,
+      children: [
+        pw.Text(
+          isSwahili ? 'SARUFI YA MALIPO' : 'BILLING CURRENCY',
+          style: pw.TextStyle(
+            color: _slate500,
+            fontSize: 6.5,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+        pw.SizedBox(height: 2),
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: pw.BoxDecoration(
+            color: PdfColors.white,
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+            border: pw.Border.all(color: _slate200, width: 0.6),
+          ),
+          child: pw.Text(
+            pillText,
+            style: pw.TextStyle(
+              color: _defaultPrimary,
+              fontSize: 8.5,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  pw.Widget _buildPdfCorporateItemsTable({
+    required CustomerInvoice invoice,
+    required PdfColor primaryColor,
+    required String currency,
+    required bool isSwahili,
+    bool darkHeader = true,
+    bool borderedGrid = false,
+  }) {
+    final isLightHeader = !darkHeader || primaryColor.luminance > 0.55;
+    final headerBg = borderedGrid
+        ? _slate100
+        : (darkHeader ? primaryColor : _slate50);
+    final headerFg =
+        (darkHeader && !borderedGrid && !isLightHeader) ? PdfColors.white : _defaultPrimary;
+
+    return pw.Table(
+      border: borderedGrid
+          ? pw.TableBorder.all(color: primaryColor, width: 0.6)
+          : pw.TableBorder(
+              top: pw.BorderSide(color: _slate200, width: 0.6),
+              bottom: pw.BorderSide(color: _slate200, width: 0.6),
+              left: pw.BorderSide(color: _slate200, width: 0.6),
+              right: pw.BorderSide(color: _slate200, width: 0.6),
+              horizontalInside: pw.BorderSide(color: _slate200, width: 0.5),
+            ),
+      columnWidths: const {
+        0: pw.FixedColumnWidth(22),
+        1: pw.FlexColumnWidth(3.8),
+        2: pw.FlexColumnWidth(1.1),
+        3: pw.FlexColumnWidth(1.0),
+        4: pw.FlexColumnWidth(1.6),
+        5: pw.FlexColumnWidth(1.6),
+      },
+      children: [
+        pw.TableRow(
+          decoration: pw.BoxDecoration(color: headerBg),
+          children: [
+            _pdfTableHeaderCell('#', headerFg, pw.TextAlign.left),
+            _pdfTableHeaderCell(
+              isSwahili ? 'MAELEZO YA BIDHAA' : 'ITEM DESCRIPTION',
+              headerFg,
+              pw.TextAlign.left,
+            ),
+            _pdfTableHeaderCell(
+              isSwahili ? 'KIPIMO' : 'UNIT',
+              headerFg,
+              pw.TextAlign.center,
+            ),
+            _pdfTableHeaderCell(
+              isSwahili ? 'IDADI' : 'QTY',
+              headerFg,
+              pw.TextAlign.right,
+            ),
+            _pdfTableHeaderCell(
+              isSwahili ? 'BEI ($currency)' : 'UNIT PRICE ($currency)',
+              headerFg,
+              pw.TextAlign.right,
+            ),
+            _pdfTableHeaderCell(
+              isSwahili ? 'JUMLA ($currency)' : 'LINE TOTAL ($currency)',
+              headerFg,
+              pw.TextAlign.right,
+            ),
+          ],
+        ),
+        for (var i = 0; i < invoice.lines.length; i++)
+          _buildPdfItemRow(
+            index: i,
+            line: invoice.lines[i],
+            isSwahili: isSwahili,
+          ),
+      ],
+    );
+  }
+
+  pw.Widget _pdfTableHeaderCell(
+    String text,
+    PdfColor color,
+    pw.TextAlign align,
+  ) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          color: color,
+          fontSize: 7.5,
+          fontWeight: pw.FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
+  pw.TableRow _buildPdfItemRow({
+    required int index,
+    required InvoiceLine line,
+    required bool isSwahili,
+  }) {
+    final split = InvoiceTemplateHelpers.splitLineDescription(line.description);
+    final unit =
+        line.unitOfMeasure.trim().isNotEmpty ? line.unitOfMeasure.trim() : 'Pcs';
+
+    return pw.TableRow(
+      decoration: pw.BoxDecoration(
+        color: index.isEven ? PdfColors.white : _slate50,
+      ),
+      verticalAlignment: pw.TableCellVerticalAlignment.middle,
+      children: [
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: pw.Text(
+            '${index + 1}',
+            style: const pw.TextStyle(color: _slate500, fontSize: 8.5),
+          ),
+        ),
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                split.title,
+                style: pw.TextStyle(
+                  color: _defaultPrimary,
+                  fontSize: 9,
+                  fontWeight: pw.FontWeight.bold,
+                ),
               ),
+              if (split.subtitle != null)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 1.5),
+                  child: pw.Text(
+                    split.subtitle!,
+                    style: const pw.TextStyle(color: _slate500, fontSize: 7.5),
+                  ),
+                ),
+              if (line.discountAmount > 0)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 1.5),
+                  child: pw.Text(
+                    '${isSwahili ? "Punguzo" : "Disc"}: -${InvoiceTemplateHelpers.formatTwoDecimals(line.discountAmount)}',
+                    style: const pw.TextStyle(color: _amber700, fontSize: 7.5),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: pw.Text(
+            unit,
+            textAlign: pw.TextAlign.center,
+            style: const pw.TextStyle(color: _slate700, fontSize: 8.5),
+          ),
+        ),
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: pw.Text(
+            InvoiceTemplateHelpers.formatTwoDecimals(line.quantity),
+            textAlign: pw.TextAlign.right,
+            style: const pw.TextStyle(color: _slate700, fontSize: 8.5),
+          ),
+        ),
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: pw.Text(
+            InvoiceTemplateHelpers.formatTwoDecimals(line.unitPrice),
+            textAlign: pw.TextAlign.right,
+            style: const pw.TextStyle(color: _slate700, fontSize: 8.5),
+          ),
+        ),
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: pw.Text(
+            InvoiceTemplateHelpers.formatTwoDecimals(line.lineTotal),
+            textAlign: pw.TextAlign.right,
+            style: pw.TextStyle(
+              color: _defaultPrimary,
+              fontSize: 9,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  pw.Widget _buildPdfRightAlignedSummaryCard({
+    required CustomerInvoice invoice,
+    required PdfColor primaryColor,
+    required String Function(double) fmtMoney,
+    required bool isSwahili,
+  }) {
+    final isSettled =
+        invoice.status == InvoiceStatus.paid || invoice.balanceDue <= 0.005;
+    final barBg = isSettled ? _defaultPrimary : _amber700;
+
+    return pw.Align(
+      alignment: pw.Alignment.centerRight,
+      child: pw.Container(
+        width: 225,
+        decoration: pw.BoxDecoration(
+          color: PdfColors.white,
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+          border: pw.Border.all(color: _slate200, width: 0.6),
+        ),
+        child: pw.Column(
+          children: [
+            pw.Padding(
+              padding: const pw.EdgeInsets.fromLTRB(10, 8, 10, 7),
               child: pw.Column(
                 children: [
                   _buildTotalRow(
-                    isSwahili ? 'Jumla Ndogo:' : 'Subtotal:',
+                    isSwahili ? 'Jumla Ndogo:' : 'Subtotal',
                     fmtMoney(invoice.subtotal),
                   ),
                   if (invoice.discountAmount > 0)
                     _buildTotalRow(
-                      isSwahili ? 'Punguzo:' : 'Discount:',
-                      '-${fmtMoney(invoice.discountAmount)}',
+                      isSwahili ? 'Punguzo:' : 'Discount',
+                      '- ${fmtMoney(invoice.discountAmount)}',
                       valueColor: _amber700,
                     ),
                   if (invoice.taxAmount > 0 || invoice.isTaxInvoice)
                     _buildTotalRow(
-                      isSwahili ? 'VAT @ 18%:' : 'VAT @ 18%:',
+                      isSwahili ? 'VAT / Kodi:' : 'Tax / VAT',
                       fmtMoney(invoice.taxAmount),
                       valueColor: primaryColor,
                     ),
-                  pw.Divider(color: _slate200, thickness: 0.6),
+                  pw.Divider(color: _slate200, thickness: 0.5),
                   _buildTotalRow(
-                    isSwahili ? 'JUMLA KUU:' : 'TOTAL AMOUNT:',
+                    isSwahili ? 'Jumla Kuu:' : 'Total Amount',
                     fmtMoney(invoice.totalAmount),
                     isBold: true,
-                    fontSize: 10.5,
-                    valueColor: primaryColor,
+                    fontSize: 9.5,
+                    valueColor: _defaultPrimary,
                   ),
-                  if (invoice.amountPaid > 0)
-                    _buildTotalRow(
-                      isSwahili ? 'Kiasi Kilicholipwa:' : 'Amount Paid:',
-                      '-${fmtMoney(invoice.amountPaid)}',
-                      valueColor: _green700,
+                  _buildTotalRow(
+                    isSwahili ? 'Kiasi Kilicholipwa:' : 'Amount Paid',
+                    invoice.amountPaid > 0
+                        ? '- ${fmtMoney(invoice.amountPaid)}'
+                        : fmtMoney(0),
+                    isBold: invoice.amountPaid > 0,
+                    valueColor: invoice.amountPaid > 0 ? _green700 : _slate700,
+                  ),
+                ],
+              ),
+            ),
+            pw.Container(
+              padding: const pw.EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 7,
+              ),
+              decoration: pw.BoxDecoration(
+                color: barBg,
+                borderRadius: const pw.BorderRadius.vertical(
+                  bottom: pw.Radius.circular(5),
+                ),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    isSwahili ? 'Salio la Kulipwa' : 'Balance Due',
+                    style: pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: 9.5,
+                      fontWeight: pw.FontWeight.bold,
                     ),
-                  pw.SizedBox(height: 6),
-                  pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    decoration: pw.BoxDecoration(
-                      color: primaryColor,
-                      borderRadius:
-                          const pw.BorderRadius.all(pw.Radius.circular(4)),
-                    ),
-                    child: pw.Row(
-                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                      children: [
-                        pw.Text(
-                          isSwahili ? 'SALIO LA KULIPWA:' : 'BALANCE DUE:',
-                          style: pw.TextStyle(
-                            color: PdfColors.white,
-                            fontSize: 8.5,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
-                        ),
-                        pw.Text(
-                          fmtMoney(invoice.balanceDue),
-                          style: pw.TextStyle(
-                            color: PdfColors.white,
-                            fontSize: 10,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
-                        ),
-                      ],
+                  ),
+                  pw.Text(
+                    fmtMoney(invoice.balanceDue < 0 ? 0 : invoice.balanceDue),
+                    style: pw.TextStyle(
+                      color: PdfColors.white,
+                      fontSize: 10.5,
+                      fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  pw.Widget _buildPdfLowerPaymentAndStampSplit({
+    required CustomerInvoice invoice,
+    required String invNumber,
+    required StructuredPaymentDisplay paymentDisplay,
+    required String paymentInstructions,
+    required String notesAndTerms,
+    required String currency,
+    required bool isSwahili,
+    required PdfColor primaryColor,
+    required pw.MemoryImage? signatureImage,
+    required String signatoryName,
+    required String signatoryTitle,
+  }) {
+    return pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.end,
+      children: [
+        pw.Expanded(
+          flex: 11,
+          child: _buildPdfPaymentAndSettlementLeftColumn(
+            invoice: invoice,
+            invNumber: invNumber,
+            paymentDisplay: paymentDisplay,
+            paymentInstructions: paymentInstructions,
+            notesAndTerms: notesAndTerms,
+            currency: currency,
+            isSwahili: isSwahili,
           ),
+        ),
+        pw.SizedBox(width: 14),
+        pw.Expanded(
+          flex: 8,
+          child: _buildPdfHandStampedSignatoryBlock(
+            signatureImage: signatureImage,
+            signatoryName: signatoryName,
+            signatoryTitle: signatoryTitle,
+            footerCaption: signatoryTitle,
+            primaryColor: primaryColor,
+            lineColor: _slate700,
+            alignCenter: true,
+            seed: invoice.displayNumber(),
+            stampHeight: 82,
+            stampMaxWidth: 128,
+          ),
+        ),
+      ],
+    );
+  }
+
+  pw.Widget _buildPdfPaymentAndSettlementLeftColumn({
+    required CustomerInvoice invoice,
+    required String invNumber,
+    required StructuredPaymentDisplay paymentDisplay,
+    required String paymentInstructions,
+    required String notesAndTerms,
+    required String currency,
+    required bool isSwahili,
+  }) {
+    final isPaid = invoice.status == InvoiceStatus.paid ||
+        (invoice.balanceDue <= 0.005 && invoice.amountPaid > 0);
+    final effectiveNotes = notesAndTerms.isNotEmpty
+        ? notesAndTerms
+        : (isSwahili
+            ? 'Asante kwa biashara yako. Taja namba ya ankara #$invNumber kama kumbukumbu ya malipo.'
+            : 'Thank you for your business. Please quote Invoice #$invNumber as your payment reference for all inquiries or remittances.');
+
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        if (invoice.payments.isNotEmpty) ...[
+          _buildPdfPaymentHistoryTable(
+            invoice: invoice,
+            numFmt: NumberFormat('#,##0.00', 'en_US'),
+            currency: currency,
+            isSwahili: isSwahili,
+          ),
+          pw.SizedBox(height: 10),
         ],
-      ),
-
-      _buildPdfPaymentHistoryTable(
-        invoice: invoice,
-        numFmt: numFmt,
-        currency: currency,
-        isSwahili: isSwahili,
-      ),
-
-      pw.SizedBox(height: 16),
-
-      // QR Code + Authorized Signatory / Official Stamp Box
-      pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.end,
-        children: [
-          pw.Column(
-            mainAxisSize: pw.MainAxisSize.min,
-            children: [
-              pw.Container(
-                width: 58,
-                height: 58,
-                padding: const pw.EdgeInsets.all(3),
-                decoration: pw.BoxDecoration(
-                  border: pw.Border.all(color: _slate200, width: 0.6),
-                  borderRadius:
-                      const pw.BorderRadius.all(pw.Radius.circular(4)),
-                ),
-                child: pw.BarcodeWidget(
-                  barcode: pw.Barcode.qrCode(),
-                  data: qrData,
-                ),
-              ),
-              pw.SizedBox(height: 2),
-              pw.Text(
-                isSwahili ? 'Skani kuhakiki' : 'Scan to verify',
-                style: const pw.TextStyle(
-                  color: _slate500,
-                  fontSize: 6.5,
-                ),
-              ),
-            ],
+        pw.Text(
+          isSwahili ? 'MASHARTI NA MAELEZO' : 'TERMS & NOTES',
+          style: pw.TextStyle(
+            color: _slate500,
+            fontSize: 7.5,
+            fontWeight: pw.FontWeight.bold,
           ),
-          pw.SizedBox(width: 14),
-          pw.Expanded(
-            child: pw.Container(
-              padding: const pw.EdgeInsets.fromLTRB(10, 10, 10, 9),
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: _slate200, width: 0.6),
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-              ),
-              child: _buildPdfHandStampedSignatoryBlock(
-                headerText: 'FOR: ${orgName.toUpperCase()}',
-                headerColor: _slate500,
-                headerFontSize: 8,
-                signatureImage: signatureImage,
-                signatoryName: signatoryName,
-                signatoryTitle: signatoryTitle,
-                footerCaption:
-                    '$signatoryTitle  |  ${isSwahili ? "Sahihi & Muhuri" : "Signature & Official Stamp"}',
-                primaryColor: primaryColor,
-                lineColor: _slate700,
-                alignRight: false,
-                seed: invoice.displayNumber(),
-                stampHeight: 78,
-                stampMaxWidth: 126,
+        ),
+        pw.SizedBox(height: 3),
+        pw.Text(
+          effectiveNotes,
+          style: const pw.TextStyle(
+            color: _slate700,
+            fontSize: 8.5,
+            lineSpacing: 1.5,
+          ),
+        ),
+        pw.SizedBox(height: 10),
+        if (isPaid)
+          pw.Container(
+            padding: const pw.EdgeInsets.all(9),
+            decoration: pw.BoxDecoration(
+              color: const PdfColor.fromInt(0xFFF0FDF4),
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+              border: pw.Border.all(
+                color: const PdfColor.fromInt(0xFF86EFAC),
+                width: 0.7,
               ),
             ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  isSwahili
+                      ? 'Uthibitisho wa Malipo'
+                      : 'Settlement Confirmation',
+                  style: pw.TextStyle(
+                    color: _green700,
+                    fontSize: 8.5,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  paymentDisplay.settlementConfirmationMessage(
+                    invoice,
+                    isSwahili: isSwahili,
+                    separator: ' | ',
+                  ),
+                  style: const pw.TextStyle(
+                    color: PdfColor.fromInt(0xFF166534),
+                    fontSize: 8,
+                    lineSpacing: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          pw.Container(
+            padding: const pw.EdgeInsets.all(9),
+            decoration: pw.BoxDecoration(
+              color: const PdfColor.fromInt(0xFFFFFBEB),
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+              border: pw.Border.all(
+                color: const PdfColor.fromInt(0xFFFDE68A),
+                width: 0.7,
+              ),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  isSwahili
+                      ? 'MAELEKEZO YA MALIPO (BENKI / SIMU)'
+                      : 'PAYMENT INSTRUCTIONS (BANK TRANSFER)',
+                  style: pw.TextStyle(
+                    color: _amber700,
+                    fontSize: 7.5,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 4),
+                if (paymentDisplay.hasBankGrid) ...[
+                  pw.Wrap(
+                    spacing: 14,
+                    runSpacing: 3,
+                    children: [
+                      if (paymentDisplay.bankName != null)
+                        _pdfBankDetailPair(
+                          isSwahili ? 'Benki:' : 'Bank Name:',
+                          paymentDisplay.bankName!,
+                        ),
+                      if (paymentDisplay.accountName != null)
+                        _pdfBankDetailPair(
+                          isSwahili ? 'Jina la Akaunti:' : 'Account Name:',
+                          paymentDisplay.accountName!,
+                        ),
+                      if (paymentDisplay.accountNumber != null)
+                        _pdfBankDetailPair(
+                          isSwahili ? 'Namba ya Akaunti:' : 'Account No:',
+                          paymentDisplay.accountNumber!,
+                        ),
+                      if (paymentDisplay.branchOrSwift != null)
+                        _pdfBankDetailPair(
+                          'SWIFT:',
+                          paymentDisplay.branchOrSwift!,
+                        ),
+                    ],
+                  ),
+                  if (paymentDisplay.mobileMoneyDetails != null) ...[
+                    pw.SizedBox(height: 3),
+                    pw.Text(
+                      'Mobile Money: ${paymentDisplay.mobileMoneyDetails}',
+                      style: const pw.TextStyle(
+                        color: PdfColor.fromInt(0xFF78350F),
+                        fontSize: 8,
+                      ),
+                    ),
+                  ],
+                ] else
+                  pw.Text(
+                    paymentInstructions,
+                    style: const pw.TextStyle(
+                      color: PdfColor.fromInt(0xFF78350F),
+                      fontSize: 8,
+                      lineSpacing: 1.4,
+                    ),
+                  ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  isSwahili
+                      ? 'Taja namba ya ankara #$invNumber unapofanya malipo.'
+                      : 'Please quote Invoice #$invNumber when making payment.',
+                  style: pw.TextStyle(
+                    color: const PdfColor.fromInt(0xFF92400E),
+                    fontSize: 7.5,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
-    ];
+      ],
+    );
+  }
+
+  pw.Widget _pdfBankDetailPair(String label, String value) {
+    return pw.Row(
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Text(
+          '$label ',
+          style: const pw.TextStyle(
+            color: PdfColor.fromInt(0xFF78350F),
+            fontSize: 8,
+          ),
+        ),
+        pw.Text(
+          value,
+          style: pw.TextStyle(
+            color: const PdfColor.fromInt(0xFF451A03),
+            fontSize: 8,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+      ],
+    );
+  }
+
+  pw.Widget _buildPdfDashedVerificationFooter({
+    required String invNumber,
+    required String qrData,
+    required bool isSwahili,
+  }) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Divider(
+          color: const PdfColor.fromInt(0xFFCBD5E1),
+          thickness: 0.7,
+          borderStyle: pw.BorderStyle.dashed,
+        ),
+        pw.SizedBox(height: 6),
+        pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.center,
+          children: [
+            pw.Container(
+              width: 34,
+              height: 34,
+              padding: const pw.EdgeInsets.all(2),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: _slate200, width: 0.6),
+                borderRadius:
+                    const pw.BorderRadius.all(pw.Radius.circular(4)),
+              ),
+              child: pw.BarcodeWidget(
+                barcode: pw.Barcode.qrCode(),
+                data: qrData,
+              ),
+            ),
+            pw.SizedBox(width: 8),
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    isSwahili
+                        ? 'Skani kuhakiki hati'
+                        : 'Scan to verify document',
+                    style: pw.TextStyle(
+                      color: _defaultPrimary,
+                      fontSize: 8.5,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                  pw.SizedBox(height: 1),
+                  pw.Text(
+                    'ID: $invNumber | ${isSwahili ? "Risiti Iliyothibitishwa Kidijitali" : "Digitally verified receipt"}',
+                    style: const pw.TextStyle(
+                      color: _slate500,
+                      fontSize: 7.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            pw.Text(
+              'Generated by Jolinx Business OS',
+              style: const pw.TextStyle(
+                color: PdfColor.fromInt(0xFF94A3B8),
+                fontSize: 7.5,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   pw.Widget _buildPdfHandStampedSignatoryBlock({
@@ -1964,6 +2193,7 @@ class LocalPdfDocumentGenerator {
     required PdfColor primaryColor,
     PdfColor lineColor = _slate700,
     bool alignRight = false,
+    bool alignCenter = false,
     required String seed,
     double stampHeight = 76,
     double stampMaxWidth = 124,
@@ -1973,11 +2203,18 @@ class LocalPdfDocumentGenerator {
     final hasStamp = signatureImage != null;
     // PDF Y-axis points upward, so negate screen angle for matching visual tilt.
     final pdfAngle = -LogoPickerService.stampRotationRadians(seed);
+    final crossAlign = alignCenter
+        ? pw.CrossAxisAlignment.center
+        : (alignRight ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start);
+    final stackAlign = alignCenter
+        ? pw.Alignment.topCenter
+        : (alignRight ? pw.Alignment.topRight : pw.Alignment.topLeft);
+    final effectiveLineWidth =
+        lineWidth ?? (alignCenter ? 156.0 : double.infinity);
 
     return pw.Column(
       mainAxisSize: pw.MainAxisSize.min,
-      crossAxisAlignment:
-          alignRight ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start,
+      crossAxisAlignment: crossAlign,
       children: [
         if (headerText != null && headerText.trim().isNotEmpty) ...[
           pw.Text(
@@ -1992,17 +2229,16 @@ class LocalPdfDocumentGenerator {
         ],
         pw.Stack(
           overflow: pw.Overflow.visible,
-          alignment:
-              alignRight ? pw.Alignment.topRight : pw.Alignment.topLeft,
+          alignment: stackAlign,
           children: [
             pw.Column(
               mainAxisSize: pw.MainAxisSize.min,
-              crossAxisAlignment: alignRight
-                  ? pw.CrossAxisAlignment.end
-                  : pw.CrossAxisAlignment.start,
+              crossAxisAlignment: crossAlign,
               children: [
                 if (hasStamp)
-                  pw.SizedBox(height: stampHeight * 0.72)
+                  pw.SizedBox(
+                    height: stampHeight * (alignCenter ? 0.85 : 0.72),
+                  )
                 else if (showItalicNameWhenNoImage &&
                     signatoryName.trim().isNotEmpty)
                   pw.Padding(
@@ -2018,10 +2254,10 @@ class LocalPdfDocumentGenerator {
                     ),
                   )
                 else
-                  pw.SizedBox(height: 22),
+                  pw.SizedBox(height: 28),
                 pw.Container(
-                  width: lineWidth ?? double.infinity,
-                  height: 0.7,
+                  width: effectiveLineWidth,
+                  height: 0.8,
                   color: lineColor,
                 ),
                 pw.SizedBox(height: 4),
@@ -2037,31 +2273,39 @@ class LocalPdfDocumentGenerator {
                   ),
                 pw.Text(
                   footerCaption ?? signatoryTitle,
-                  style: const pw.TextStyle(
-                    color: _slate500,
-                    fontSize: 8,
+                  textAlign: alignCenter
+                      ? pw.TextAlign.center
+                      : (alignRight
+                          ? pw.TextAlign.right
+                          : pw.TextAlign.left),
+                  style: pw.TextStyle(
+                    color: _slate700,
+                    fontSize: 8.5,
+                    fontWeight: pw.FontWeight.bold,
                   ),
                 ),
               ],
             ),
             if (hasStamp)
               pw.Positioned(
-                top: -3,
-                left: alignRight ? null : 4,
-                right: alignRight ? 4 : null,
-                child: pw.Transform.rotate(
-                  angle: pdfAngle,
-                  alignment: pw.Alignment.center,
-                  child: pw.Opacity(
-                    opacity: 0.86,
-                    child: pw.Container(
-                      constraints: pw.BoxConstraints(
-                        maxHeight: stampHeight,
-                        maxWidth: stampMaxWidth,
-                      ),
-                      child: pw.Image(
-                        signatureImage,
-                        fit: pw.BoxFit.contain,
+                top: alignCenter ? -2 : -3,
+                left: alignRight ? null : (alignCenter ? 0 : 4),
+                right: alignRight ? 4 : (alignCenter ? 0 : null),
+                child: pw.Center(
+                  child: pw.Transform.rotate(
+                    angle: pdfAngle,
+                    alignment: pw.Alignment.center,
+                    child: pw.Opacity(
+                      opacity: 0.86,
+                      child: pw.Container(
+                        constraints: pw.BoxConstraints(
+                          maxHeight: stampHeight,
+                          maxWidth: stampMaxWidth,
+                        ),
+                        child: pw.Image(
+                          signatureImage,
+                          fit: pw.BoxFit.contain,
+                        ),
                       ),
                     ),
                   ),
@@ -2099,8 +2343,15 @@ class LocalPdfDocumentGenerator {
     final numFmt = CurrencyRegistry.numberFormatFor(currency);
     String fmtMoney(double amount) =>
         CurrencyRegistry.formatAmount(amount, currencyCode: currency);
-    final paymentInstructions =
-        _resolvePaymentInstructions(invoice, organization, isSwahili);
+    final paymentDisplay = InvoiceTemplateHelpers.resolveStructuredPayment(
+      invoice,
+      organization,
+      isSwahili: isSwahili,
+    );
+    final paymentInstructions = paymentDisplay.fallbackInstructions;
+    final signatureImage = _decodeLogo(organization?.signatureBase64);
+    final isPaid = invoice.status == InvoiceStatus.paid ||
+        (invoice.balanceDue <= 0.005 && invoice.amountPaid > 0);
 
     final verificationBaseUrl = () {
       try {
@@ -2203,7 +2454,9 @@ class LocalPdfDocumentGenerator {
                 children: [
                   pw.Expanded(
                     child: pw.Text(
-                      line.description,
+                      InvoiceTemplateHelpers.splitLineDescription(
+                        line.description,
+                      ).title,
                       style: pw.TextStyle(
                           fontSize: 8, fontWeight: pw.FontWeight.bold),
                       maxLines: 2,
@@ -2216,6 +2469,19 @@ class LocalPdfDocumentGenerator {
                   ),
                 ],
               ),
+              if (InvoiceTemplateHelpers.splitLineDescription(
+                    line.description,
+                  ).subtitle !=
+                  null)
+                pw.Align(
+                  alignment: pw.Alignment.centerLeft,
+                  child: pw.Text(
+                    InvoiceTemplateHelpers.splitLineDescription(
+                      line.description,
+                    ).subtitle!,
+                    style: const pw.TextStyle(fontSize: 7, color: _slate500),
+                  ),
+                ),
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
@@ -2287,7 +2553,24 @@ class LocalPdfDocumentGenerator {
                 ),
             ],
 
-            if (paymentInstructions.isNotEmpty) ...[
+            if (isPaid) ...[
+              pw.SizedBox(height: 4),
+              _buildThermalDashedLine(),
+              pw.SizedBox(height: 3),
+              pw.Text(
+                paymentDisplay.settlementConfirmationMessage(
+                  invoice,
+                  isSwahili: isSwahili,
+                  separator: ' | ',
+                ),
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(
+                  fontSize: 6.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _green700,
+                ),
+              ),
+            ] else if (paymentInstructions.isNotEmpty) ...[
               pw.SizedBox(height: 4),
               _buildThermalDashedLine(),
               pw.SizedBox(height: 3),
@@ -2302,6 +2585,24 @@ class LocalPdfDocumentGenerator {
                 paymentInstructions,
                 textAlign: pw.TextAlign.center,
                 style: const pw.TextStyle(fontSize: 6.5, color: _slate700),
+              ),
+            ],
+
+            if (signatureImage != null) ...[
+              pw.SizedBox(height: 6),
+              _buildPdfHandStampedSignatoryBlock(
+                signatureImage: signatureImage,
+                signatoryName: '',
+                signatoryTitle: isSwahili
+                    ? 'Sahihi na Muhuri'
+                    : 'Authorized Signature & Stamp',
+                primaryColor: _defaultPrimary,
+                lineColor: _slate700,
+                alignCenter: true,
+                lineWidth: 110,
+                seed: invNumber,
+                stampHeight: 54,
+                stampMaxWidth: 86,
               ),
             ],
 
@@ -3135,18 +3436,14 @@ class LocalPdfDocumentGenerator {
     required bool isSwahili,
   }) {
     if (invoice.payments.isEmpty) return pw.SizedBox.shrink();
-    final dateFmt = DateFormat('dd/MM/yyyy HH:mm');
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        pw.SizedBox(height: 8),
         pw.Text(
-          isSwahili
-              ? 'Historia ya Malipo (Payments Received):'
-              : 'Payment History / Receipts:',
+          isSwahili ? 'HISTORIA YA MALIPO' : 'PAYMENT HISTORY / RECEIPTS',
           style: pw.TextStyle(
-            color: _slate700,
-            fontSize: 8.5,
+            color: _slate500,
+            fontSize: 7.5,
             fontWeight: pw.FontWeight.bold,
           ),
         ),
@@ -3155,20 +3452,25 @@ class LocalPdfDocumentGenerator {
           headers: [
             isSwahili ? 'Tarehe' : 'Date',
             isSwahili ? 'Njia' : 'Method',
-            isSwahili ? 'Kumbukumbu' : 'Reference',
+            isSwahili ? 'Rejea' : 'Reference',
             isSwahili ? 'Kiasi ($currency)' : 'Amount ($currency)',
           ],
           data: [
             for (final pmt in invoice.payments)
               [
-                dateFmt.format(pmt.paidAtUtc.toLocal()),
+                InvoiceTemplateHelpers.formatPaymentTimestamp(pmt.paidAtUtc),
                 pmt.method,
-                pmt.reference ?? '-',
-                numFmt.format(pmt.amount),
+                (pmt.reference != null && pmt.reference!.trim().isNotEmpty)
+                    ? pmt.reference!.trim()
+                    : '—',
+                InvoiceTemplateHelpers.formatTwoDecimals(pmt.amount),
               ],
           ],
           border: const pw.TableBorder(
+            top: pw.BorderSide(color: _slate200, width: 0.5),
             bottom: pw.BorderSide(color: _slate200, width: 0.6),
+            left: pw.BorderSide(color: _slate200, width: 0.5),
+            right: pw.BorderSide(color: _slate200, width: 0.5),
             horizontalInside: pw.BorderSide(color: _slate200, width: 0.5),
           ),
           headerStyle: pw.TextStyle(
@@ -3183,7 +3485,7 @@ class LocalPdfDocumentGenerator {
           columnWidths: {
             0: const pw.FlexColumnWidth(2.6),
             1: const pw.FlexColumnWidth(2.2),
-            2: const pw.FlexColumnWidth(2.7),
+            2: const pw.FlexColumnWidth(2.0),
             3: const pw.FlexColumnWidth(2.5),
           },
           cellAlignments: {

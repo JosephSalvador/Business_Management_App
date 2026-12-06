@@ -327,7 +327,7 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
         id: 'draft-line-$i',
         productId: line.productId,
         sku: line.sku,
-        description: line.description.text.trim(),
+        description: line.combinedDescription,
         unitOfMeasure: line.unitOfMeasure,
         quantity: line.parsedQuantity,
         unitPrice: line.parsedUnitPrice,
@@ -2385,7 +2385,7 @@ class _CreateInvoicePageState extends ConsumerState<CreateInvoicePage> {
           (line) => InvoiceDraftLine(
             productId: line.productId,
             sku: line.sku,
-            description: line.description.text.trim(),
+            description: line.combinedDescription,
             unitOfMeasure: line.unitOfMeasure,
             quantity: line.parsedQuantity,
             unitPrice: line.parsedUnitPrice,
@@ -2752,10 +2752,17 @@ class _LineInputs {
   double? baseUnitPrice;
   double? baseDiscount;
   final description = TextEditingController();
+  final details = TextEditingController();
   final quantity = TextEditingController(text: '1');
   final unitPrice = TextEditingController();
   final discount = TextEditingController();
   double taxRatePercent = 0;
+
+  String get combinedDescription {
+    final title = description.text.trim();
+    final sub = details.text.trim();
+    return sub.isEmpty ? title : '$title\n$sub';
+  }
 
   double get parsedQuantity => double.tryParse(quantity.text.trim()) ?? 1;
 
@@ -2773,6 +2780,7 @@ class _LineInputs {
 
   void dispose() {
     description.dispose();
+    details.dispose();
     quantity.dispose();
     unitPrice.dispose();
     discount.dispose();
@@ -2925,6 +2933,24 @@ class _FintechLineCard extends StatelessWidget {
                       isSwahili ? 'Chagua Kwenye Orodha' : 'Pick from Saved',
                   onPressed: onPickCatalog,
                 ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: inputs.details,
+              onChanged: (_) => onChanged(),
+              style: TextStyle(
+                color: textSecondary,
+                fontSize: 13,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: isSwahili
+                    ? 'Maelezo Mafupi ya Ziada (Si Lazima)'
+                    : 'Details / Scope Note (Optional)',
+                hintText: isSwahili
+                    ? 'mf. Ukaguzi wa kiufundi na ushauri'
+                    : 'e.g. Advisory & technical assessment',
               ),
             ),
             const SizedBox(height: 10),

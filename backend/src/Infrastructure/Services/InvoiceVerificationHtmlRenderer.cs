@@ -476,12 +476,22 @@ public static class InvoiceVerificationHtmlRenderer
         var lineIndex = 1;
         foreach (var line in invoice.Lines)
         {
-            var qtyFormatted = line.Quantity % 1 == 0 ? $"{line.Quantity:0}" : $"{line.Quantity:0.##}";
-            var uom = string.IsNullOrWhiteSpace(line.UnitOfMeasure) ? "" : $" {line.UnitOfMeasure}";
+            var qtyFormatted = $"{line.Quantity:N2}";
+            var uom = string.IsNullOrWhiteSpace(line.UnitOfMeasure) ? "Pcs" : line.UnitOfMeasure.Trim();
+            var parts = (line.Description ?? string.Empty)
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var itemTitle = parts.Length > 0 ? parts[0] : string.Empty;
+            var itemSubtitle = parts.Length > 1 ? string.Join(" • ", parts.Skip(1)) : null;
+
             sb.AppendLine("            <tr>");
             sb.AppendLine($"              <td class=\"mono\">{lineIndex++}</td>");
-            sb.AppendLine($"              <td><strong>{Escape(line.Description)}</strong></td>");
-            sb.AppendLine($"              <td class=\"text-right mono\">{qtyFormatted}{Escape(uom)}</td>");
+            sb.Append("              <td><strong>").Append(Escape(itemTitle)).Append("</strong>");
+            if (!string.IsNullOrWhiteSpace(itemSubtitle))
+            {
+                sb.Append($"<div style=\"font-size:11px;color:var(--neutral-600);margin-top:2px;\">{Escape(itemSubtitle)}</div>");
+            }
+            sb.AppendLine("</td>");
+            sb.AppendLine($"              <td class=\"text-right mono\">{qtyFormatted} {Escape(uom)}</td>");
             sb.AppendLine($"              <td class=\"text-right mono\">{line.UnitPrice:N2}</td>");
             sb.AppendLine($"              <td class=\"text-right mono\"><strong>{line.LineTotal:N2}</strong></td>");
             sb.AppendLine("            </tr>");
@@ -491,118 +501,160 @@ public static class InvoiceVerificationHtmlRenderer
         sb.AppendLine("        </table>");
         sb.AppendLine("      </div>");
 
-        // Summary Grid
-        sb.AppendLine("      <div class=\"summary-grid\">");
-        sb.AppendLine("        <div class=\"payment-instructions-box\">");
-        sb.AppendLine("          <h5>Akaunti za Malipo / Payment Instructions</h5>");
-
-        var hasPaymentInfo = false;
-        if (!string.IsNullOrWhiteSpace(invoice.Organization.BankName) && !string.IsNullOrWhiteSpace(invoice.Organization.BankAccountNumber))
-        {
-            hasPaymentInfo = true;
-            sb.AppendLine($"          <p><strong>Benki / Bank:</strong> {Escape(invoice.Organization.BankName)}</p>");
-            if (!string.IsNullOrWhiteSpace(invoice.Organization.BankAccountName))
-            {
-                sb.AppendLine($"          <p><strong>Jina la Akaunti:</strong> {Escape(invoice.Organization.BankAccountName)}</p>");
-            }
-            sb.AppendLine($"          <p><strong>Akaunti Namba:</strong> <span class=\"mono\"><strong>{Escape(invoice.Organization.BankAccountNumber)}</strong></span></p>");
-            if (!string.IsNullOrWhiteSpace(invoice.Organization.BankBranchOrSwift))
-            {
-                sb.AppendLine($"          <p><strong>Tawi / SWIFT:</strong> {Escape(invoice.Organization.BankBranchOrSwift)}</p>");
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(invoice.Organization.MobileMoneyDetails))
-        {
-            hasPaymentInfo = true;
-            sb.AppendLine($"          <p style=\"margin-top:6px;\"><strong>Mitandao ya Simu:</strong> {Escape(invoice.Organization.MobileMoneyDetails)}</p>");
-        }
-
-        if (!string.IsNullOrWhiteSpace(invoice.PaymentInstructions))
-        {
-            hasPaymentInfo = true;
-            sb.AppendLine($"          <p style=\"margin-top:6px;\">{Escape(invoice.PaymentInstructions)}</p>");
-        }
-
-        if (!hasPaymentInfo)
-        {
-            sb.AppendLine("          <p style=\"color:var(--neutral-600);\">Wasiliana na muuzaji moja kwa moja kupokea maelekezo ya malipo.</p>");
-        }
-
-        if (!string.IsNullOrWhiteSpace(invoice.Notes))
-        {
-            sb.AppendLine($"          <div style=\"margin-top:10px;padding-top:8px;border-top:1px dashed var(--neutral-300);\"><strong>Maelezo ya Ziada / Notes:</strong><br/>{Escape(invoice.Notes)}</div>");
-        }
-
-        sb.AppendLine("        </div>");
-
-        // Financial totals card
-        sb.AppendLine("        <div class=\"summary-card\">");
-        sb.AppendLine("          <div class=\"summary-row\">");
-        sb.AppendLine($"            <span>Jumla Ndogo / Subtotal</span><span class=\"mono\">{invoice.Currency} {invoice.Subtotal:N2}</span>");
-        sb.AppendLine("          </div>");
+        // Summary Card right-aligned & 2-Column Lower Payment / Stamp Split
+        sb.AppendLine("      <div style=\"display:flex;justify-content:flex-end;margin-bottom:24px;\">");
+        sb.AppendLine("        <div class=\"summary-card\" style=\"width:100%;max-width:320px;padding:0;overflow:hidden;background:#ffffff;\">");
+        sb.AppendLine("          <div style=\"padding:14px 16px;\">");
+        sb.AppendLine("            <div class=\"summary-row\">");
+        sb.AppendLine($"              <span>Subtotal</span><span class=\"mono\">{Escape(invoice.Currency)} {invoice.Subtotal:N2}</span>");
+        sb.AppendLine("            </div>");
 
         if (invoice.DiscountAmount > 0)
         {
-            sb.AppendLine("          <div class=\"summary-row\">");
-            sb.AppendLine($"            <span>Punguzo / Discount</span><span class=\"mono\">- {invoice.Currency} {invoice.DiscountAmount:N2}</span>");
-            sb.AppendLine("          </div>");
+            sb.AppendLine("            <div class=\"summary-row\">");
+            sb.AppendLine($"              <span>Discount</span><span class=\"mono\">- {Escape(invoice.Currency)} {invoice.DiscountAmount:N2}</span>");
+            sb.AppendLine("            </div>");
         }
 
-        sb.AppendLine("          <div class=\"summary-row total\">");
-        sb.AppendLine($"            <span>Jumla Kuu / Total</span><span class=\"mono\">{invoice.Currency} {invoice.TotalAmount:N2}</span>");
+        sb.AppendLine("            <div class=\"summary-row total\">");
+        sb.AppendLine($"              <span>Total Amount</span><span class=\"mono\">{Escape(invoice.Currency)} {invoice.TotalAmount:N2}</span>");
+        sb.AppendLine("            </div>");
+
+        var paidColorStyle = invoice.AmountPaid > 0 ? "color:var(--success);font-weight:700;" : "color:var(--neutral-600);";
+        var paidText = invoice.AmountPaid > 0
+            ? $"- {Escape(invoice.Currency)} {invoice.AmountPaid:N2}"
+            : $"{Escape(invoice.Currency)} {0m:N2}";
+        sb.AppendLine($"            <div class=\"summary-row\" style=\"{paidColorStyle}\">");
+        sb.AppendLine($"              <span>Amount Paid</span><span class=\"mono\">{paidText}</span>");
+        sb.AppendLine("            </div>");
         sb.AppendLine("          </div>");
 
-        if (invoice.AmountPaid > 0)
+        var isSettled = invoice.Status == CustomerInvoiceStatus.Paid || invoice.BalanceDue <= 0m;
+        var barColor = isSettled ? "#0f172a" : "#b45309";
+        var balanceDisplay = invoice.BalanceDue < 0m ? 0m : invoice.BalanceDue;
+        sb.AppendLine($"          <div style=\"background:{barColor};color:#ffffff;padding:10px 16px;display:flex;justify-content:space-between;font-weight:800;font-size:14px;\">");
+        sb.AppendLine($"            <span>Balance Due</span><span class=\"mono\">{Escape(invoice.Currency)} {balanceDisplay:N2}</span>");
+        sb.AppendLine("          </div>");
+        sb.AppendLine("        </div>");
+        sb.AppendLine("      </div>");
+
+        sb.AppendLine("      <div class=\"summary-grid\" style=\"grid-template-columns:1.35fr 0.9fr;align-items:end;margin-bottom:24px;\">");
+        sb.AppendLine("        <div style=\"display:flex;flex-direction:column;gap:12px;\">");
+
+        if (invoice.Payments.Count > 0)
         {
-            sb.AppendLine("          <div class=\"summary-row paid\">");
-            sb.AppendLine($"            <span>Imelipwa / Paid</span><span class=\"mono\">{invoice.Currency} {invoice.AmountPaid:N2}</span>");
+            sb.AppendLine("          <div>");
+            sb.AppendLine("            <div style=\"font-size:10px;font-weight:800;text-transform:uppercase;color:var(--neutral-600);letter-spacing:0.6px;margin-bottom:6px;\">Payment History / Receipts</div>");
+            sb.AppendLine("            <div style=\"border:1px solid var(--neutral-200);border-radius:8px;overflow:hidden;\">");
+            sb.AppendLine("              <table style=\"font-size:12px;\">");
+            sb.AppendLine("                <thead><tr><th>Date</th><th>Method</th><th>Reference</th><th class=\"text-right\">Amount</th></tr></thead>");
+            sb.AppendLine("                <tbody>");
+            foreach (var pmt in invoice.Payments)
+            {
+                var pmtRef = string.IsNullOrWhiteSpace(pmt.Reference) ? "—" : pmt.Reference;
+                sb.AppendLine("                  <tr>");
+                sb.AppendLine($"                    <td>{pmt.PaidAtUtc:dd MMM yyyy, HH:mm}</td>");
+                sb.AppendLine($"                    <td><strong>{Escape(pmt.Method ?? "Payment")}</strong></td>");
+                sb.AppendLine($"                    <td class=\"mono\">{Escape(pmtRef)}</td>");
+                sb.AppendLine($"                    <td class=\"text-right mono\"><strong>{pmt.Amount:N2}</strong></td>");
+                sb.AppendLine("                  </tr>");
+            }
+            sb.AppendLine("                </tbody>");
+            sb.AppendLine("              </table>");
+            sb.AppendLine("            </div>");
             sb.AppendLine("          </div>");
         }
 
-        if (invoice.BalanceDue > 0)
+        var notesText = !string.IsNullOrWhiteSpace(invoice.Notes)
+            ? invoice.Notes
+            : (!string.IsNullOrWhiteSpace(invoice.Organization.InvoiceTerms)
+                ? invoice.Organization.InvoiceTerms
+                : $"Thank you for your business. Please quote Invoice #{invoice.Number} as your payment reference for all inquiries or remittances.");
+        sb.AppendLine("          <div>");
+        sb.AppendLine("            <div style=\"font-size:10px;font-weight:800;text-transform:uppercase;color:var(--neutral-600);letter-spacing:0.6px;margin-bottom:4px;\">Terms &amp; Notes</div>");
+        sb.AppendLine($"            <p style=\"font-size:12px;color:var(--neutral-700);\">{Escape(notesText)}</p>");
+        sb.AppendLine("          </div>");
+
+        if (isSettled)
         {
-            sb.AppendLine("          <div class=\"summary-row due\">");
-            sb.AppendLine($"            <span>Salio / Balance Due</span><span class=\"mono\">{invoice.Currency} {invoice.BalanceDue:N2}</span>");
+            var latestPmt = invoice.Payments.Count > 0 ? invoice.Payments[^1] : null;
+            var viaMethod = !string.IsNullOrWhiteSpace(invoice.Organization.BankName)
+                ? $"{invoice.Organization.BankName}" +
+                  (!string.IsNullOrWhiteSpace(invoice.Organization.BankAccountName) || !string.IsNullOrWhiteSpace(invoice.Organization.BankAccountNumber)
+                      ? $" (Account: {invoice.Organization.BankAccountName} • No: {invoice.Organization.BankAccountNumber})"
+                      : string.Empty)
+                : (!string.IsNullOrWhiteSpace(latestPmt?.Method) ? latestPmt.Method : "Recorded Payment");
+
+            sb.AppendLine("          <div style=\"padding:12px 14px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;color:#166534;font-size:12px;\">");
+            sb.AppendLine("            <div style=\"font-weight:800;color:#15803d;margin-bottom:3px;\">&#10003; Settlement Confirmation</div>");
+            sb.AppendLine($"            <div>Paid in full via <strong>{Escape(viaMethod)}</strong>. No further payment is required.</div>");
             sb.AppendLine("          </div>");
         }
-        else if (invoice.Status == CustomerInvoiceStatus.Paid)
+        else
         {
-            sb.AppendLine("          <div class=\"summary-row\" style=\"color:var(--success);font-weight:700;margin-top:4px;\">");
-            sb.AppendLine("            <span>Salio / Balance</span><span class=\"mono\">0.00 (Imekamilika)</span>");
+            sb.AppendLine("          <div style=\"padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#78350f;font-size:12px;\">");
+            sb.AppendLine("            <h5 style=\"color:#b45309;font-size:11px;font-weight:800;margin-bottom:6px;\">PAYMENT INSTRUCTIONS (BANK TRANSFER)</h5>");
+
+            var hasPaymentInfo = false;
+            if (!string.IsNullOrWhiteSpace(invoice.Organization.BankName) && !string.IsNullOrWhiteSpace(invoice.Organization.BankAccountNumber))
+            {
+                hasPaymentInfo = true;
+                sb.AppendLine($"            <p><strong>Bank Name:</strong> {Escape(invoice.Organization.BankName)}</p>");
+                if (!string.IsNullOrWhiteSpace(invoice.Organization.BankAccountName))
+                {
+                    sb.AppendLine($"            <p><strong>Account Name:</strong> {Escape(invoice.Organization.BankAccountName)}</p>");
+                }
+                sb.AppendLine($"            <p><strong>Account No:</strong> <span class=\"mono\"><strong>{Escape(invoice.Organization.BankAccountNumber)}</strong></span></p>");
+            }
+
+            if (!string.IsNullOrWhiteSpace(invoice.Organization.MobileMoneyDetails))
+            {
+                hasPaymentInfo = true;
+                sb.AppendLine($"            <p style=\"margin-top:4px;\"><strong>Mobile Money:</strong> {Escape(invoice.Organization.MobileMoneyDetails)}</p>");
+            }
+
+            if (!string.IsNullOrWhiteSpace(invoice.PaymentInstructions))
+            {
+                hasPaymentInfo = true;
+                sb.AppendLine($"            <p style=\"margin-top:4px;\">{Escape(invoice.PaymentInstructions)}</p>");
+            }
+
+            if (!hasPaymentInfo)
+            {
+                sb.AppendLine("            <p>Wasiliana na muuzaji moja kwa moja kupokea maelekezo ya malipo.</p>");
+            }
+
+            sb.AppendLine($"            <p style=\"margin-top:6px;font-weight:700;color:#92400e;\">Please quote Invoice #{Escape(invoice.Number)} when making payment.</p>");
             sb.AppendLine("          </div>");
         }
 
         sb.AppendLine("        </div>");
-        sb.AppendLine("      </div>");
 
-        // Signatory & Uploaded Stamp if present
+        // Centered Borderless Hand-Stamped Signatory Block (Right Column)
         var stampSrc = ResolveSafeImageSrc(invoice.Organization.StampUrl);
-        if (stampSrc is not null || !string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryName))
+        var signCaption = !string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryTitle)
+            ? invoice.AuthorizedSignatoryTitle
+            : "Authorized Signature & Stamp";
+        sb.AppendLine("        <div style=\"display:flex;justify-content:center;align-items:flex-end;\">");
+        sb.AppendLine("          <div style=\"position:relative;text-align:center;width:100%;max-width:220px;\">");
+        if (stampSrc is not null)
         {
-            sb.AppendLine("      <div style=\"display:flex;justify-content:flex-end;margin-top:24px;\">");
-            sb.AppendLine("        <div style=\"position:relative;text-align:right;min-width:210px;\">");
-            if (stampSrc is not null)
-            {
-                sb.AppendLine($"          <img src=\"{Escape(stampSrc)}\" alt=\"Official Business Stamp\" style=\"position:relative;z-index:2;max-height:90px;max-width:148px;object-fit:contain;transform:rotate(-8deg);opacity:0.88;mix-blend-mode:multiply;margin-bottom:-18px;pointer-events:none;\" />");
-            }
-            else
-            {
-                sb.AppendLine("          <div style=\"height:24px;\"></div>");
-            }
-            sb.AppendLine("          <div style=\"border-top:1px solid var(--neutral-300);padding-top:8px;\">");
-            if (!string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryName))
-            {
-                sb.AppendLine($"            <div style=\"font-weight:700;font-size:13px;\">{Escape(invoice.AuthorizedSignatoryName)}</div>");
-            }
-            if (!string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryTitle))
-            {
-                sb.AppendLine($"            <div style=\"font-size:12px;color:var(--neutral-600);\">{Escape(invoice.AuthorizedSignatoryTitle)}</div>");
-            }
-            sb.AppendLine("          </div>");
-            sb.AppendLine("        </div>");
-            sb.AppendLine("      </div>");
+            sb.AppendLine($"            <img src=\"{Escape(stampSrc)}\" alt=\"Official Business Stamp\" style=\"position:relative;z-index:2;max-height:94px;max-width:148px;object-fit:contain;transform:rotate(-8deg);opacity:0.88;mix-blend-mode:multiply;margin:0 auto -12px auto;display:block;pointer-events:none;\" />");
         }
+        else
+        {
+            sb.AppendLine("            <div style=\"height:42px;\"></div>");
+        }
+        sb.AppendLine("            <div style=\"border-top:1px solid #334155;padding-top:6px;\">");
+        if (!string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryName))
+        {
+            sb.AppendLine($"              <div style=\"font-weight:800;font-size:12px;color:#0f172a;\">{Escape(invoice.AuthorizedSignatoryName)}</div>");
+        }
+        sb.AppendLine($"              <div style=\"font-size:11px;font-weight:600;color:#334155;\">{Escape(signCaption)}</div>");
+        sb.AppendLine("            </div>");
+        sb.AppendLine("          </div>");
+        sb.AppendLine("        </div>");
+        sb.AppendLine("      </div>");
 
         // Verification Seal
         sb.AppendLine("      <div class=\"verification-seal\">");
