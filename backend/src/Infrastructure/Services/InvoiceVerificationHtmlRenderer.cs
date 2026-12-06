@@ -639,7 +639,7 @@ public static class InvoiceVerificationHtmlRenderer
         sb.AppendLine("          <div style=\"position:relative;text-align:center;width:100%;max-width:220px;\">");
         if (stampSrc is not null)
         {
-            sb.AppendLine($"            <img src=\"{Escape(stampSrc)}\" alt=\"Official Business Stamp\" style=\"position:relative;z-index:2;max-height:94px;max-width:148px;object-fit:contain;transform:rotate(-8deg);opacity:0.88;mix-blend-mode:multiply;margin:0 auto -12px auto;display:block;pointer-events:none;\" />");
+            sb.AppendLine($"            <img src=\"{Escape(stampSrc)}\" alt=\"Official Business Stamp\" style=\"position:relative;z-index:2;max-height:124px;max-width:176px;object-fit:contain;transform:rotate(-8deg);opacity:0.88;mix-blend-mode:multiply;margin:0 auto -10px auto;display:block;pointer-events:none;\" />");
         }
         else
         {
