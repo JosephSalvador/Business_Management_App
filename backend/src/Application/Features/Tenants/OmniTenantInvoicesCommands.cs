@@ -6,6 +6,7 @@ using BusinessOS.Application.Ports;
 using BusinessOS.Domain.Audit;
 using BusinessOS.Domain.Invoicing;
 using BusinessOS.Shared;
+using BusinessOS.Shared.Storage;
 using MediatR;
 
 namespace BusinessOS.Application.Features.Tenants;
@@ -45,19 +46,22 @@ public sealed class GetTenantInvoicePreviewAdminQueryHandler
     private readonly ITenantDocumentConfigurationRepository _configs;
     private readonly IDocumentTemplateRepository _templates;
     private readonly IDocumentTemplateRenderService _renderService;
+    private readonly IFileStorage _fileStorage;
 
     public GetTenantInvoicePreviewAdminQueryHandler(
         IOmniTenantInvoicesRepository invoices,
         ITenantRepository tenants,
         ITenantDocumentConfigurationRepository configs,
         IDocumentTemplateRepository templates,
-        IDocumentTemplateRenderService renderService)
+        IDocumentTemplateRenderService renderService,
+        IFileStorage fileStorage)
     {
         _invoices = invoices;
         _tenants = tenants;
         _configs = configs;
         _templates = templates;
         _renderService = renderService;
+        _fileStorage = fileStorage;
     }
 
     public async Task<Result<OmniInvoicePreviewDto>> Handle(
@@ -82,6 +86,38 @@ public sealed class GetTenantInvoicePreviewAdminQueryHandler
                 Currency: invoice.Currency,
                 CountryCode: "TZ",
                 Tin: null);
+
+        if (org is not null && !string.IsNullOrWhiteSpace(org.StampKey))
+        {
+            var publicUrl = _fileStorage.GetPublicUrl(org.StampKey);
+            string? stampDataUri = null;
+            try
+            {
+                await using var stream = await _fileStorage.GetAsync(org.StampKey, cancellationToken);
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms, cancellationToken);
+                if (ms.Length > 0)
+                {
+                    var lowerKey = org.StampKey.ToLowerInvariant();
+                    var mime = lowerKey.EndsWith(".jpg") || lowerKey.EndsWith(".jpeg")
+                        ? "image/jpeg"
+                        : lowerKey.EndsWith(".webp")
+                            ? "image/webp"
+                            : "image/png";
+                    stampDataUri = $"data:{mime};base64,{Convert.ToBase64String(ms.ToArray())}";
+                }
+            }
+            catch
+            {
+                // Best effort: fall back to public StampUrl if configured.
+            }
+
+            orgDto = orgDto with
+            {
+                StampUrl = string.IsNullOrWhiteSpace(publicUrl) ? null : publicUrl,
+                SignatureBase64 = stampDataUri,
+            };
+        }
 
         var config = await _configs.GetAsync(request.TenantId, DocumentType.Invoice, cancellationToken);
         DocumentTemplate? template = null;

@@ -1,4 +1,5 @@
 import React from 'react';
+import { getApiBaseUrl } from '../services/api';
 
 /**
  * Pixel-accurate React implementation of the Flutter mobile app's
@@ -67,7 +68,12 @@ export function resolvePaymentInstructions(invoice, org) {
 export function resolveLogoSrc(logoBase64) {
   if (!logoBase64 || !logoBase64.trim()) return null;
   const clean = logoBase64.trim();
-  if (clean.startsWith('data:') || clean.startsWith('http')) return clean;
+  if (clean.startsWith('data:') || clean.startsWith('http://') || clean.startsWith('https://')) {
+    return clean;
+  }
+  if (clean.startsWith('/')) {
+    return `${getApiBaseUrl()}${clean}`;
+  }
   return `data:image/png;base64,${clean}`;
 }
 
@@ -244,7 +250,7 @@ function HandStampedSignatoryBlock({
         }`}
       >
         {hasStamp ? (
-          <div className={isCenter ? 'h-[122px] w-full' : 'h-[88px] w-full'} />
+          <div className={isCenter ? 'h-[94px] w-full' : 'h-[76px] w-full'} />
         ) : showItalicNameWhenNoImage && signatoryName ? (
           <div className="mt-2 mb-1 min-h-[28px] italic font-bold text-[15px] text-[#1E293B]">
             {signatoryName}
@@ -271,7 +277,7 @@ function HandStampedSignatoryBlock({
             {signatoryName}
           </div>
         )}
-        <div className="text-[10.5px] font-semibold text-[#334155] mt-1.5">
+        <div className="text-[10.5px] font-semibold text-[#334155] mt-1">
           {footerCaption || signatoryTitle}
         </div>
 
@@ -279,7 +285,7 @@ function HandStampedSignatoryBlock({
           <img
             src={signatureSrc}
             alt="Official Business Stamp"
-            className={`pointer-events-none absolute -top-2 max-h-[132px] max-w-[184px] object-contain opacity-[0.88] mix-blend-multiply ${
+            className={`pointer-events-none absolute -top-1 max-h-[104px] max-w-[152px] object-contain opacity-[0.88] mix-blend-multiply ${
               isCenter
                 ? 'left-1/2'
                 : isRight
@@ -410,7 +416,7 @@ function RightAlignedSummaryCard({
 }) {
   const isSettled = isPaid || balanceDue <= 0.005;
   return (
-    <div className="flex justify-end">
+    <div className="flex justify-end print-avoid-break">
       <div className="w-full max-w-[300px] bg-white border border-[#E2E8F0] rounded-[8px] overflow-hidden text-[12px]">
         <div className="p-3.5 space-y-1.5">
           <div className="flex justify-between text-[#475569]">
@@ -478,8 +484,8 @@ function LowerPaymentAndStampSplit({
     `Thank you for your business. Please quote Invoice #${invoiceNumber} as your payment reference for all inquiries or remittances.`;
 
   return (
-    <div className="grid grid-cols-12 gap-6 items-end pt-2">
-      <div className="col-span-7 space-y-3">
+    <div className="grid grid-cols-12 gap-5 items-end pt-1 print-avoid-break">
+      <div className="col-span-7 space-y-2.5">
         {payments.length > 0 && (
           <div>
             <div className="text-[9.5px] font-extrabold uppercase tracking-wider text-[#64748B] mb-1.5">
@@ -611,7 +617,7 @@ function LowerPaymentAndStampSplit({
 
 function DashedVerificationFooter({ qrImageSrc, invoiceNumber }) {
   return (
-    <div className="pt-3 border-t border-dashed border-[#CBD5E1] flex items-center justify-between gap-4">
+    <div className="pt-2.5 border-t border-dashed border-[#CBD5E1] flex items-center justify-between gap-4 print-avoid-break">
       <div className="flex items-center gap-3">
         <img
           src={qrImageSrc}
@@ -921,7 +927,7 @@ export default function PhoneInvoicePreviewCanvas({
     return (
       <div
         ref={printContainerRef}
-        className="w-full max-w-[820px] bg-white shadow-lg border border-[#E2E8F0] rounded-[12px] p-7 text-[#1E293B] font-sans"
+        className="print-invoice-card w-full max-w-[820px] bg-white shadow-lg border border-[#E2E8F0] rounded-[12px] p-6 text-[#1E293B] font-sans"
       >
         {/* Top Row: Logo + Business Name (Left) | Invoice # (Right) */}
         <div className="flex items-start justify-between gap-6">
@@ -1125,11 +1131,11 @@ export default function PhoneInvoicePreviewCanvas({
   return (
     <div
       ref={printContainerRef}
-      className="w-full max-w-[820px] bg-white shadow-lg border border-[#E2E8F0] rounded-[12px] overflow-hidden text-[#0F172A] font-sans"
+      className="print-invoice-card w-full max-w-[820px] bg-white shadow-lg border border-[#E2E8F0] rounded-[12px] overflow-hidden text-[#0F172A] font-sans"
     >
-      <div className="p-7 space-y-5">
+      <div className="p-6 space-y-3.5">
         {/* 1. Clean Seller Identity + INVOICE [STATUS] & Right Metadata */}
-        <div className="flex items-start justify-between gap-6 pb-4 border-b border-[#E2E8F0]">
+        <div className="flex items-start justify-between gap-6 pb-3 border-b border-[#E2E8F0]">
           <div className="flex items-start gap-3.5">
             {logoSrc ? (
               <img

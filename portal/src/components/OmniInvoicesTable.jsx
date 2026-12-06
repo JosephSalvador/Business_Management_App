@@ -83,8 +83,8 @@ export default function OmniInvoicesTable({ tenantId, onNotification }) {
       const tplName = (res?.templateName || '').toLowerCase();
       if (res?.isThermal80mm || tplName.includes('80mm') || tplName.includes('thermal')) {
         setPreviewLayout('80mm');
-      } else if (tplName.includes('ribbon') || tplName.includes('minimal')) {
-        setPreviewLayout('executive');
+      } else if (tplName.includes('ribbon')) {
+        setPreviewLayout('ribbon');
       } else {
         setPreviewLayout('executive');
       }
@@ -122,15 +122,28 @@ export default function OmniInvoicesTable({ tenantId, onNotification }) {
   <title>Invoice ${invNum}</title>
   ${styles}
   <style>
-    @page { margin: 12mm; }
-    body { background: #fff !important; margin: 0; padding: 16px; display: flex; justify-content: center; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    @page { size: A4 portrait; margin: 8mm; }
+    html, body { background: #fff !important; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { display: flex; justify-content: center; }
+    .print-invoice-card { box-shadow: none !important; border: none !important; border-radius: 0 !important; width: 100% !important; max-width: 100% !important; }
+    .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
   </style>
 </head>
 <body>
   ${printContainerRef.current.outerHTML}
   <script>
     window.onload = function() {
-      setTimeout(function() { window.print(); }, 250);
+      var imgs = Array.prototype.slice.call(document.images || []);
+      var waits = imgs.map(function(img) {
+        if (img.complete) return Promise.resolve();
+        return new Promise(function(resolve) {
+          img.onload = resolve;
+          img.onerror = resolve;
+        });
+      });
+      Promise.all(waits).then(function() {
+        setTimeout(function() { window.print(); }, 120);
+      });
     };
   </script>
 </body>
@@ -498,7 +511,7 @@ export default function OmniInvoicesTable({ tenantId, onNotification }) {
             </div>
 
             {/* Live Phone-Matching Document Canvas */}
-            <div className="bg-[#EAEDED] border border-[#D5DBDB] rounded-[4px] p-5 flex justify-center overflow-auto max-h-[72vh]">
+            <div className="bg-[#EAEDED] border border-[#D5DBDB] rounded-[4px] p-4 flex justify-center overflow-auto max-h-[78vh]">
               <PhoneInvoicePreviewCanvas
                 invoice={previewData.invoice}
                 organization={previewData.organization}

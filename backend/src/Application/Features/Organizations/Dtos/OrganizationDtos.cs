@@ -47,7 +47,8 @@ public sealed record TenantOrganizationDto(
     string? AuthorizedSignatoryTitle = null,
     string? PaymentAccountsJson = null,
     string? StampKey = null,
-    string? StampUrl = null)
+    string? StampUrl = null,
+    string? SignatureBase64 = null)
 {
     public static TenantOrganizationDto From(OrganizationDto org) => new(
         org.Id,

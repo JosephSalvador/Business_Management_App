@@ -354,7 +354,7 @@ export function Modal({
   onClose,
   title,
   footer,
-  size = 'md', // 'sm' | 'md' | 'lg'
+  size = 'md', // 'sm' | 'md' | 'lg' | 'xl' | '2xl'
   children,
 }) {
   if (!open) return null;
@@ -362,6 +362,8 @@ export function Modal({
     sm: 'max-w-md',
     md: 'max-w-xl',
     lg: 'max-w-3xl',
+    xl: 'max-w-5xl',
+    '2xl': 'max-w-6xl',
   };
   return (
     <div className="fixed inset-0 z-50 bg-[#16191F]/50 flex items-center justify-center p-4">

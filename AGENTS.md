@@ -450,6 +450,10 @@ documentation, migration, permissions, audit, API, offline, and sync are complet
 - [x] Task 2: Complete Logout & Tenant-Switch Cleanup (`AuthController`, `providers.dart`, `SyncQueueProcessor`, `HomePage`) — Updated `AuthController` to set/clear `activeTenantIdProvider`, clear `BranchCache`, `ReceiptCache`, `WorkspaceRepository` cache, tenant entries (`clearForTenant`), and legacy un-scoped cache entries (`clearLegacyUnscoped`) on logout; expanded `workspaceJourneyBindingProvider` to reset/invalidate all feature controllers and report providers on logout or tenant switch; guarded `SyncQueueProcessor` when unauthenticated; and included unsynced invoices/delivery notes in `HomePage._confirmLogout` warning count.
 - [x] Task 3: Verification & Version Bump — Updated test mocks, added `test/core/local/multi_tenant_isolation_test.dart`, bumped client version to `1.0.0+105` in `pubspec.yaml` and `app_update_service.dart`, and verified `flutter analyze` + affected test suites.
 
+## Implementation Plan — Back-Office Portal Invoice Preview, Stamp Rendering & 1-Page Print Fix
+- [x] Task 1: Embed Tenant Stamp Bytes & Public URL in Admin Preview (`OrganizationDtos.cs`, `OmniTenantInvoicesCommands.cs`) — Added `SignatureBase64` to `TenantOrganizationDto` and updated `GetTenantInvoicePreviewAdminQueryHandler` to inject `IFileStorage`, populate `StampUrl`, and read `org.StampKey` into an inline `data:<mime>;base64,...` URI so stamps render in both the portal modal and `about:blank` print windows without relative-URL or JWT issues.
+- [x] Task 2: Full-Width Portal Preview Modal & 1-Page Print Polish (`primitives.jsx`, `OmniInvoicesTable.jsx`, `PhoneInvoicePreviewCanvas.jsx`) — Added `xl` (`max-w-5xl`) and `2xl` (`max-w-6xl`) widths to `Modal` (fixing fallback to 576px `md`), mapped `ribbon` templates properly, tightened `PhoneInvoicePreviewCanvas` vertical spacing and stamp clearance (`h-[94px]` spacer, `max-h-[104px]`), stripped card shadows/borders in print (`@page { size: A4 portrait; margin: 8mm; }`), and awaited image load before printing.
+
 
 
 
