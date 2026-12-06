@@ -106,16 +106,11 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
             : (organization.authorizedSignatoryName?.trim().isNotEmpty ?? false)
                 ? organization.authorizedSignatoryName!.trim()
                 : '';
-    final signatoryTitle = (invoice.authorizedSignatoryTitle
-                ?.trim()
-                .isNotEmpty ??
-            false)
-        ? invoice.authorizedSignatoryTitle!.trim()
-        : (organization.authorizedSignatoryTitle?.trim().isNotEmpty ?? false)
-            ? organization.authorizedSignatoryTitle!.trim()
-            : (isSwahili
-                ? 'Sahihi na Muhuri Rasmi'
-                : 'Authorized Signature & Stamp');
+    final signatoryTitle = InvoiceTemplateHelpers.resolveSignatoryCaption(
+      invoice.authorizedSignatoryTitle,
+      organization.authorizedSignatoryTitle,
+      isSwahili: isSwahili,
+    );
 
     final verificationBaseUrl = () {
       try {
@@ -262,10 +257,11 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                         _buildLogoAvatar(
                           logoBytes,
                           primaryColor,
-                          maxWidth: 150,
-                          maxHeight: 70,
+                          maxWidth: 185,
+                          maxHeight: 84,
+                          size: 68,
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                       ],
                       Text(
                         (organization.name != null &&
@@ -1000,8 +996,8 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                   lineColor: primaryColor,
                   alignment: CrossAxisAlignment.center,
                   seed: invoice.displayNumber(),
-                  stampHeight: 94,
-                  stampMaxWidth: 148,
+                  stampHeight: 118,
+                  stampMaxWidth: 168,
                 ),
               ),
               const SizedBox(width: 24),
@@ -1261,12 +1257,12 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                         child: _buildLogoAvatar(
                           logoBytes,
                           primaryColor,
-                          maxWidth: 112,
-                          maxHeight: 56,
-                          size: 52,
+                          maxWidth: 165,
+                          maxHeight: 78,
+                          size: 64,
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 14),
                     ],
                     Expanded(
                       child: Column(
@@ -1988,8 +1984,8 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
             lineColor: _slate700,
             alignment: CrossAxisAlignment.center,
             seed: invoice.displayNumber(),
-            stampHeight: 96,
-            stampMaxWidth: 148,
+            stampHeight: 118,
+            stampMaxWidth: 168,
           ),
         ),
       ],

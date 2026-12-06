@@ -302,8 +302,9 @@ abstract final class LogoPickerService {
     }
   }
 
-  /// Pure-Dart RGBA processor for paper background removal, ink contrast
-  /// enhancement, optional ink tinting, and tight bounding-box whitespace trim.
+  /// Pure-Dart RGBA processor for shadow-invariant paper background removal,
+  /// ink contrast enhancement, optional ink tinting, despeckling, and tight
+  /// bounding-box whitespace trim.
   static ProcessedStampPixels processStampRgbaPixels({
     required Uint8List rgba,
     required int width,
@@ -322,24 +323,221 @@ abstract final class LogoPickerService {
     final totalPixels = width * height;
     final out = Uint8List.fromList(rgba);
 
-    var alreadyTransparent = false;
-    for (var i = 3; i < totalPixels * 4; i += 4) {
-      if (out[i] < 210) {
-        alreadyTransparent = true;
-        break;
+    // 1. Precompute white-flattened RGB so both fresh opaque photos and
+    //    previously-processed translucent paper halos normalize cleanly.
+    final effR = Float64List(totalPixels);
+    final effG = Float64List(totalPixels);
+    final effB = Float64List(totalPixels);
+    final origAlpha = Uint8List(totalPixels);
+
+    for (var i = 0; i < totalPixels; i++) {
+      final p = i * 4;
+      final a = out[p + 3];
+      origAlpha[i] = a;
+      if (a < 16) {
+        effR[i] = 255.0;
+        effG[i] = 255.0;
+        effB[i] = 255.0;
+      } else {
+        final alphaNorm = a / 255.0;
+        effR[i] = out[p] * alphaNorm + 255.0 * (1.0 - alphaNorm);
+        effG[i] = out[p + 1] * alphaNorm + 255.0 * (1.0 - alphaNorm);
+        effB[i] = out[p + 2] * alphaNorm + 255.0 * (1.0 - alphaNorm);
       }
     }
 
-    final paperLum = alreadyTransparent
-        ? 245.0
-        : _estimatePaperLuminance(out, width, height);
-    final clearCutoff = (paperLum - 16.0).clamp(155.0, 246.0);
-    const softRamp = 32.0;
+    // 2. Estimate global paper brightness + coarse 2D local paper field (grid)
+    //    so uneven phone shadows, flash glare, and cool/warm paper tints vanish.
+    final globalPaper = _percentilePaperRgb(
+      effR,
+      effG,
+      effB,
+      totalPixels,
+      0.88,
+    );
+    final gridN = math.min(14, math.max(1, math.min(width, height) ~/ 4));
+    final fieldR = Float64List(gridN * gridN);
+    final fieldG = Float64List(gridN * gridN);
+    final fieldB = Float64List(gridN * gridN);
+
+    for (var gy = 0; gy < gridN; gy++) {
+      final y0 = (gy * height) ~/ gridN;
+      final y1 = math.max(y0 + 1, ((gy + 1) * height) ~/ gridN);
+      for (var gx = 0; gx < gridN; gx++) {
+        final x0 = (gx * width) ~/ gridN;
+        final x1 = math.max(x0 + 1, ((gx + 1) * width) ~/ gridN);
+        final rs = <double>[];
+        final gs = <double>[];
+        final bs = <double>[];
+        final stepY = math.max(1, (y1 - y0) ~/ 16);
+        final stepX = math.max(1, (x1 - x0) ~/ 16);
+        for (var y = y0; y < y1; y += stepY) {
+          for (var x = x0; x < x1; x += stepX) {
+            final i = y * width + x;
+            rs.add(effR[i]);
+            gs.add(effG[i]);
+            bs.add(effB[i]);
+          }
+        }
+        rs.sort();
+        gs.sort();
+        bs.sort();
+        final k = ((rs.length - 1) * 0.90).round().clamp(0, rs.length - 1);
+        final idx = gy * gridN + gx;
+        // Never allow a solid-ink tile to pull paper below 72% of global paper.
+        fieldR[idx] = math.max(rs[k], globalPaper[0] * 0.72).clamp(135.0, 255.0);
+        fieldG[idx] = math.max(gs[k], globalPaper[1] * 0.72).clamp(135.0, 255.0);
+        fieldB[idx] = math.max(bs[k], globalPaper[2] * 0.72).clamp(135.0, 255.0);
+      }
+    }
+
+    // Smooth tile field once so neighboring regions transition seamlessly.
+    if (gridN > 1) {
+      final smoothR = Float64List.fromList(fieldR);
+      final smoothG = Float64List.fromList(fieldG);
+      final smoothB = Float64List.fromList(fieldB);
+      for (var gy = 0; gy < gridN; gy++) {
+        for (var gx = 0; gx < gridN; gx++) {
+          var sumR = 0.0;
+          var sumG = 0.0;
+          var sumB = 0.0;
+          var count = 0;
+          for (var dy = -1; dy <= 1; dy++) {
+            final ny = gy + dy;
+            if (ny < 0 || ny >= gridN) continue;
+            for (var dx = -1; dx <= 1; dx++) {
+              final nx = gx + dx;
+              if (nx < 0 || nx >= gridN) continue;
+              final ni = ny * gridN + nx;
+              sumR += fieldR[ni];
+              sumG += fieldG[ni];
+              sumB += fieldB[ni];
+              count++;
+            }
+          }
+          final idx = gy * gridN + gx;
+          smoothR[idx] = (fieldR[idx] * 0.5) + ((sumR / count) * 0.5);
+          smoothG[idx] = (fieldG[idx] * 0.5) + ((sumG / count) * 0.5);
+          smoothB[idx] = (fieldB[idx] * 0.5) + ((sumB / count) * 0.5);
+        }
+      }
+      fieldR.setAll(0, smoothR);
+      fieldG.setAll(0, smoothG);
+      fieldB.setAll(0, smoothB);
+    }
+
+    double sampleField(Float64List field, double u, double v) {
+      if (gridN == 1) return field[0];
+      final fx = (u * gridN - 0.5).clamp(0.0, (gridN - 1).toDouble());
+      final fy = (v * gridN - 0.5).clamp(0.0, (gridN - 1).toDouble());
+      final x0 = fx.floor();
+      final y0 = fy.floor();
+      final x1 = math.min(gridN - 1, x0 + 1);
+      final y1 = math.min(gridN - 1, y0 + 1);
+      final tx = fx - x0;
+      final ty = fy - y0;
+      final c00 = field[y0 * gridN + x0];
+      final c10 = field[y0 * gridN + x1];
+      final c01 = field[y1 * gridN + x0];
+      final c11 = field[y1 * gridN + x1];
+      final top = c00 + (c10 - c00) * tx;
+      final bot = c01 + (c11 - c01) * tx;
+      return top + (bot - top) * ty;
+    }
 
     final tint = inkTone.tintColor;
     final tintR = tint != null ? (tint.r * 255.0).round().clamp(0, 255) : 0;
     final tintG = tint != null ? (tint.g * 255.0).round().clamp(0, 255) : 0;
     final tintB = tint != null ? (tint.b * 255.0).round().clamp(0, 255) : 0;
+
+    // 3. Flat-field divide every pixel by its local paper RGB and separate
+    //    stamp ink from paper glare/shadows cleanly.
+    const solidCutoff = 0.48;
+    for (var y = 0; y < height; y++) {
+      final v = (y + 0.5) / height;
+      for (var x = 0; x < width; x++) {
+        final i = y * width + x;
+        final idx = i * 4;
+        final a = origAlpha[i];
+        if (a < 16) {
+          out[idx] = 0;
+          out[idx + 1] = 0;
+          out[idx + 2] = 0;
+          out[idx + 3] = 0;
+          continue;
+        }
+
+        final u = (x + 0.5) / width;
+        final pR = sampleField(fieldR, u, v);
+        final pG = sampleField(fieldG, u, v);
+        final pB = sampleField(fieldB, u, v);
+
+        final r = effR[i];
+        final g = effG[i];
+        final b = effB[i];
+
+        final nr = (r / pR).clamp(0.0, 1.15);
+        final ng = (g / pG).clamp(0.0, 1.15);
+        final nb = (b / pB).clamp(0.0, 1.15);
+
+        final normLum = (0.299 * nr + 0.587 * ng + 0.114 * nb).clamp(0.0, 1.2);
+        final maxN = math.max(nr, math.max(ng, nb));
+        final minN = math.min(nr, math.min(ng, nb));
+        final normChroma = maxN - minN;
+
+        final inkScore = (1.0 - normLum) + (normChroma * 0.45);
+        final effLum = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Faint translucent washes (e.g. re-cleaned square residue) get a stricter floor.
+        final noiseFloor = (a < 180 && effLum > 155.0) ? 0.36 : 0.24;
+
+        if (inkScore <= noiseFloor) {
+          out[idx] = 0;
+          out[idx + 1] = 0;
+          out[idx + 2] = 0;
+          out[idx + 3] = 0;
+          continue;
+        }
+
+        final linearT =
+            ((inkScore - noiseFloor) / (solidCutoff - noiseFloor)).clamp(0.0, 1.0);
+        final smoothT = linearT * linearT * (3.0 - 2.0 * linearT);
+        final alphaInt = (smoothT * 255.0).round().clamp(0, 255);
+        if (alphaInt < 20) {
+          out[idx] = 0;
+          out[idx + 1] = 0;
+          out[idx + 2] = 0;
+          out[idx + 3] = 0;
+          continue;
+        }
+
+        if (tint != null) {
+          out[idx] = tintR;
+          out[idx + 1] = tintG;
+          out[idx + 2] = tintB;
+          out[idx + 3] = alphaInt;
+        } else {
+          // Decontaminate anti-aliased edge pixels so paper grey never bleeds in,
+          // and mildly enrich ink saturation for crisp paper stamping.
+          final decontam = math.max(0.32, smoothT);
+          final cleanR =
+              (((r - (1.0 - smoothT) * pR) / decontam) * 0.88).clamp(0.0, 255.0);
+          final cleanG =
+              (((g - (1.0 - smoothT) * pG) / decontam) * 0.88).clamp(0.0, 255.0);
+          final cleanB =
+              (((b - (1.0 - smoothT) * pB) / decontam) * 0.88).clamp(0.0, 255.0);
+          out[idx] = cleanR.round();
+          out[idx + 1] = cleanG.round();
+          out[idx + 2] = cleanB.round();
+          out[idx + 3] = alphaInt;
+        }
+      }
+    }
+
+    // 4. Despeckle isolated single-pixel paper grain before tight cropping.
+    final alphaSnapshot = Uint8List(totalPixels);
+    for (var i = 0; i < totalPixels; i++) {
+      alphaSnapshot[i] = out[i * 4 + 3];
+    }
 
     var minX = width;
     var minY = height;
@@ -348,63 +546,32 @@ abstract final class LogoPickerService {
 
     for (var y = 0; y < height; y++) {
       for (var x = 0; x < width; x++) {
-        final idx = (y * width + x) * 4;
-        final r = out[idx];
-        final g = out[idx + 1];
-        final b = out[idx + 2];
-        final a = out[idx + 3];
+        final i = y * width + x;
+        final a = alphaSnapshot[i];
+        if (a == 0) continue;
 
-        if (a < 16) {
-          out[idx + 3] = 0;
-          continue;
-        }
-
-        final lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        final maxC = math.max(r, math.max(g, b));
-        final minC = math.min(r, math.min(g, b));
-        final chroma = (maxC - minC).toDouble();
-
-        var newAlpha = a.toDouble();
-        if (!alreadyTransparent || (lum > 220 && chroma < 24)) {
-          // Neutral bright/paper pixels fade smoothly to transparent;
-          // colored ink pixels (high chroma) stay visible even on bright paper.
-          final effectiveLum = lum - (chroma * 0.48);
-          if (effectiveLum >= clearCutoff) {
-            newAlpha = 0;
-          } else if (effectiveLum > clearCutoff - softRamp) {
-            final t = (clearCutoff - effectiveLum) / softRamp;
-            newAlpha = a * t.clamp(0.0, 1.0);
+        if (a < 175) {
+          var neighbors = 0;
+          for (var dy = -1; dy <= 1; dy++) {
+            final ny = y + dy;
+            if (ny < 0 || ny >= height) continue;
+            for (var dx = -1; dx <= 1; dx++) {
+              if (dx == 0 && dy == 0) continue;
+              final nx = x + dx;
+              if (nx < 0 || nx >= width) continue;
+              if (alphaSnapshot[ny * width + nx] > 0) {
+                neighbors++;
+              }
+            }
           }
-        }
-
-        final alphaInt = newAlpha.round().clamp(0, 255);
-        if (alphaInt < 18) {
-          out[idx] = 0;
-          out[idx + 1] = 0;
-          out[idx + 2] = 0;
-          out[idx + 3] = 0;
-          continue;
-        }
-
-        // Mild ink richness boost for faint phone photos while keeping texture.
-        final inkStrength =
-            ((paperLum - lum + chroma * 0.35) / math.max(60.0, paperLum))
-                .clamp(0.25, 1.0);
-        final boostedAlpha =
-            (alphaInt * (0.85 + 0.25 * inkStrength)).round().clamp(18, 255);
-
-        if (tint != null) {
-          out[idx] = tintR;
-          out[idx + 1] = tintG;
-          out[idx + 2] = tintB;
-          out[idx + 3] = boostedAlpha;
-        } else {
-          // Slightly deepen ink RGB without crushing highlights into pure black.
-          const factor = 0.88;
-          out[idx] = (r * factor).round().clamp(0, 255);
-          out[idx + 1] = (g * factor).round().clamp(0, 255);
-          out[idx + 2] = (b * factor).round().clamp(0, 255);
-          out[idx + 3] = boostedAlpha;
+          if (neighbors < 2) {
+            final idx = i * 4;
+            out[idx] = 0;
+            out[idx + 1] = 0;
+            out[idx + 2] = 0;
+            out[idx + 3] = 0;
+            continue;
+          }
         }
 
         if (x < minX) minX = x;
@@ -454,34 +621,31 @@ abstract final class LogoPickerService {
     );
   }
 
-  static double _estimatePaperLuminance(Uint8List rgba, int width, int height) {
-    final samples = <double>[];
-    final band = math.max(1, math.min(4, math.min(width, height) ~/ 6));
-
-    void samplePixel(int x, int y) {
-      final idx = (y * width + x) * 4;
-      if (rgba[idx + 3] < 200) return;
-      final lum =
-          0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
-      samples.add(lum);
+  static List<double> _percentilePaperRgb(
+    Float64List effR,
+    Float64List effG,
+    Float64List effB,
+    int totalPixels,
+    double quantile,
+  ) {
+    final step = math.max(1, totalPixels ~/ 8000);
+    final rs = <double>[];
+    final gs = <double>[];
+    final bs = <double>[];
+    for (var i = 0; i < totalPixels; i += step) {
+      rs.add(effR[i]);
+      gs.add(effG[i]);
+      bs.add(effB[i]);
     }
-
-    for (var y = 0; y < band; y++) {
-      for (var x = 0; x < width; x++) {
-        samplePixel(x, y);
-        samplePixel(x, height - 1 - y);
-      }
-    }
-    for (var x = 0; x < band; x++) {
-      for (var y = band; y < height - band; y++) {
-        samplePixel(x, y);
-        samplePixel(width - 1 - x, y);
-      }
-    }
-
-    if (samples.isEmpty) return 240.0;
-    samples.sort();
-    final idx75 = ((samples.length - 1) * 0.75).round();
-    return samples[idx75].clamp(170.0, 255.0);
+    if (rs.isEmpty) return const [240.0, 240.0, 240.0];
+    rs.sort();
+    gs.sort();
+    bs.sort();
+    final idx = ((rs.length - 1) * quantile).round().clamp(0, rs.length - 1);
+    return [
+      rs[idx].clamp(150.0, 255.0),
+      gs[idx].clamp(150.0, 255.0),
+      bs[idx].clamp(150.0, 255.0),
+    ];
   }
 }

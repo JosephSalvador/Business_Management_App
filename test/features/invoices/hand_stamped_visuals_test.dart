@@ -108,6 +108,65 @@ void main() {
       expect(cleaned.rgba[centerIdx + 3], greaterThan(180));
     });
 
+    test(
+        'processStampRgbaPixels completely removes unevenly shadowed blue-cast paper background',
+        () {
+      const width = 84;
+      const height = 84;
+      final rgba = Uint8List(width * height * 4);
+
+      // Simulate unevenly lit phone paper photo: bright glare top-left (~240)
+      // down to shadowed grey-blue paper corner bottom-right (~165, 175, 195).
+      for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+          final idx = (y * width + x) * 4;
+          final t = (x + y) / ((width - 1) + (height - 1));
+          rgba[idx] = (242 - t * 76).round().clamp(0, 255);
+          rgba[idx + 1] = (244 - t * 68).round().clamp(0, 255);
+          rgba[idx + 2] = (248 - t * 52).round().clamp(0, 255);
+          rgba[idx + 3] = 255;
+        }
+      }
+
+      // Blue circular ink block in center (x: 28..55, y: 28..55)
+      for (var y = 28; y < 56; y++) {
+        for (var x = 28; x < 56; x++) {
+          final idx = (y * width + x) * 4;
+          rgba[idx] = 35;
+          rgba[idx + 1] = 62;
+          rgba[idx + 2] = 152;
+          rgba[idx + 3] = 255;
+        }
+      }
+
+      final cleaned = LogoPickerService.processStampRgbaPixels(
+        rgba: rgba,
+        width: width,
+        height: height,
+        inkTone: StampInkTone.indigo,
+      );
+
+      expect(cleaned.trimmed, isTrue);
+      // Tight crop around the 28x28 ink region (zero wide paper square left!)
+      expect(cleaned.width, lessThan(40));
+      expect(cleaned.height, lessThan(40));
+
+      // All 4 corners of cropped stamp must be pure alpha = 0 transparent
+      final tl = 3;
+      final tr = (cleaned.width - 1) * 4 + 3;
+      final bl = ((cleaned.height - 1) * cleaned.width) * 4 + 3;
+      final br = ((cleaned.height * cleaned.width) - 1) * 4 + 3;
+      expect(cleaned.rgba[tl], equals(0));
+      expect(cleaned.rgba[tr], equals(0));
+      expect(cleaned.rgba[bl], equals(0));
+      expect(cleaned.rgba[br], equals(0));
+
+      // Center blue ink must stay strong & solid
+      final cx = cleaned.width ~/ 2;
+      final cy = cleaned.height ~/ 2;
+      expect(cleaned.rgba[(cy * cleaned.width + cx) * 4 + 3], greaterThan(220));
+    });
+
     test('processUploadedStampBase64 cleans PNG image end-to-end', () async {
       final rawBase64 = await _createSamplePaperStampBase64();
       final cleanedBase64 = await LogoPickerService.processUploadedStampBase64(

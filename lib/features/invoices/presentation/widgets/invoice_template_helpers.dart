@@ -140,6 +140,28 @@ class InvoiceTemplateHelpers {
   static String formatPaymentTimestamp(DateTime utcOrLocal) =>
       DateFormat('dd MMM yyyy, HH:mm').format(utcOrLocal.toLocal());
 
+  /// Resolves the signatory caption, upgrading legacy placeholder defaults
+  /// to `Authorized Signature & Stamp`.
+  static String resolveSignatoryCaption(
+    String? invoiceTitle,
+    String? orgTitle, {
+    required bool isSwahili,
+  }) {
+    final candidate =
+        (invoiceTitle != null && invoiceTitle.trim().isNotEmpty)
+            ? invoiceTitle.trim()
+            : (orgTitle?.trim() ?? '');
+    final lower = candidate.toLowerCase();
+    if (candidate.isEmpty ||
+        lower == 'authorized signatory' ||
+        lower == 'sahihi iliyoidhinishwa') {
+      return isSwahili
+          ? 'Sahihi na Muhuri Rasmi'
+          : 'Authorized Signature & Stamp';
+    }
+    return candidate;
+  }
+
   /// Resolves clean payment details (structured bank fields + fallback text).
   static StructuredPaymentDisplay resolveStructuredPayment(
     CustomerInvoice invoice,

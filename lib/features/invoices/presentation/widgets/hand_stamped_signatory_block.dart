@@ -23,8 +23,8 @@ class HandStampedSignatoryBlock extends StatelessWidget {
     this.lineColor = const Color(0xFF334155),
     this.alignment = CrossAxisAlignment.start,
     required this.seed,
-    this.stampHeight = 96.0,
-    this.stampMaxWidth = 148.0,
+    this.stampHeight = 118.0,
+    this.stampMaxWidth = 168.0,
     this.lineWidth,
     this.showItalicNameWhenNoImage = false,
   });
@@ -83,7 +83,7 @@ class HandStampedSignatoryBlock extends StatelessWidget {
               crossAxisAlignment: alignment,
               children: [
                 if (hasStamp)
-                  SizedBox(height: stampHeight * (isCenter ? 0.86 : 0.72))
+                  SizedBox(height: stampHeight * (isCenter ? 0.94 : 0.72))
                 else if (showItalicNameWhenNoImage &&
                     signatoryName.trim().isNotEmpty)
                   Padding(
@@ -111,7 +111,7 @@ class HandStampedSignatoryBlock extends StatelessWidget {
                     color: lineColor,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 if (signatoryName.trim().isNotEmpty &&
                     !(showItalicNameWhenNoImage && !hasStamp))
                   Padding(
@@ -139,7 +139,7 @@ class HandStampedSignatoryBlock extends StatelessWidget {
             ),
             if (hasStamp)
               Positioned(
-                top: isCenter ? -2 : -4,
+                top: isCenter ? -6 : -4,
                 left: isEnd ? null : (isCenter ? 0 : 4),
                 right: isEnd ? 4 : (isCenter ? 0 : null),
                 child: IgnorePointer(
