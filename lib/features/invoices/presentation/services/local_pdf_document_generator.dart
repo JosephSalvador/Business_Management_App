@@ -144,16 +144,11 @@ class LocalPdfDocumentGenerator {
         : ((organization?.authorizedSignatoryName?.trim().isNotEmpty ?? false)
             ? organization!.authorizedSignatoryName!.trim()
             : '');
-    final signatoryTitle = (invoice.authorizedSignatoryTitle
-                ?.trim()
-                .isNotEmpty ??
-            false)
-        ? invoice.authorizedSignatoryTitle!.trim()
-        : ((organization?.authorizedSignatoryTitle?.trim().isNotEmpty ?? false)
-            ? organization!.authorizedSignatoryTitle!.trim()
-            : (isSwahili
-                ? 'Sahihi na Muhuri Rasmi'
-                : 'Authorized Signature & Stamp'));
+    final signatoryTitle = InvoiceTemplateHelpers.resolveSignatoryCaption(
+      invoice.authorizedSignatoryTitle,
+      organization?.authorizedSignatoryTitle,
+      isSwahili: isSwahili,
+    );
 
     final verificationBaseUrl = () {
       try {
@@ -976,8 +971,8 @@ class LocalPdfDocumentGenerator {
               lineColor: primaryColor,
               alignCenter: true,
               seed: invoice.displayNumber(),
-              stampHeight: 78,
-              stampMaxWidth: 124,
+              stampHeight: 102,
+              stampMaxWidth: 146,
             ),
           ),
           pw.SizedBox(width: 24),
@@ -1127,17 +1122,17 @@ class LocalPdfDocumentGenerator {
                     if (logoImage != null)
                       pw.Container(
                         constraints: const pw.BoxConstraints(
-                          maxWidth: 110,
-                          maxHeight: 54,
+                          maxWidth: 165,
+                          maxHeight: 76,
                         ),
-                        margin: const pw.EdgeInsets.only(right: 10),
+                        margin: const pw.EdgeInsets.only(right: 12),
                         child: pw.Image(logoImage, fit: pw.BoxFit.contain),
                       )
                     else
                       pw.Container(
-                        width: 44,
-                        height: 44,
-                        margin: const pw.EdgeInsets.only(right: 10),
+                        width: 58,
+                        height: 58,
+                        margin: const pw.EdgeInsets.only(right: 12),
                         alignment: pw.Alignment.center,
                         decoration: pw.BoxDecoration(
                           color: primaryColor,
@@ -1148,7 +1143,7 @@ class LocalPdfDocumentGenerator {
                           initials,
                           style: pw.TextStyle(
                             color: PdfColors.white,
-                            fontSize: 14,
+                            fontSize: 17,
                             fontWeight: pw.FontWeight.bold,
                           ),
                         ),
@@ -1905,8 +1900,8 @@ class LocalPdfDocumentGenerator {
             lineColor: _slate700,
             alignCenter: true,
             seed: invoice.displayNumber(),
-            stampHeight: 82,
-            stampMaxWidth: 128,
+            stampHeight: 102,
+            stampMaxWidth: 146,
           ),
         ),
       ],
@@ -2237,7 +2232,7 @@ class LocalPdfDocumentGenerator {
               children: [
                 if (hasStamp)
                   pw.SizedBox(
-                    height: stampHeight * (alignCenter ? 0.85 : 0.72),
+                    height: stampHeight * (alignCenter ? 0.94 : 0.72),
                   )
                 else if (showItalicNameWhenNoImage &&
                     signatoryName.trim().isNotEmpty)
@@ -2260,7 +2255,7 @@ class LocalPdfDocumentGenerator {
                   height: 0.8,
                   color: lineColor,
                 ),
-                pw.SizedBox(height: 4),
+                pw.SizedBox(height: 6),
                 if (signatoryName.trim().isNotEmpty &&
                     !(showItalicNameWhenNoImage && !hasStamp))
                   pw.Text(

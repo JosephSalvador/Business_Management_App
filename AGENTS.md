@@ -436,6 +436,11 @@ documentation, migration, permissions, audit, API, offline, and sync are complet
 - [x] Task 4: Line Item Subtitle Input — Added optional `Details / Scope Note` field on `_LineInputs` / `_FintechLineCard` in `create_invoice_page.dart` encoding `title\nsubtitle` seamlessly without API breakage.
 - [x] Task 5: Tests, Analyzers & Version Bump — Expanded `hand_stamped_visuals_test.dart`, bumped version to `1.0.0+102`, and verified `flutter analyze` (0 errors/warnings), `flutter test test/features/invoices/` (50/50 passed), and `BusinessOS.API` `dotnet build --warnaserror` (0 warnings, 0 errors).
 
+## Implementation Plan — Shadow-Invariant Stamp Background Removal & Larger Logo/Stamp Sizing (Build 103)
+- [x] Task 1: 2D Local Flat-Field Paper Remover (`logo_picker_service.dart`) — Replaced global threshold in `processStampRgbaPixels` with a 14×14 bilinear local paper RGB field + normalized reflectance/chroma separation, white-flattened re-clean pass, anti-aliased ink decontamination, and isolated speck removal so unevenly lit/shadowed phone photos strip 100% of rectangular paper borders to transparent `alpha = 0`.
+- [x] Task 2: Larger Logo & Stamp Sizing + Clean Line Clearance — Enlarged company logo slots across Flutter A4 (`invoice_a4_preview_card.dart`), PDF (`local_pdf_document_generator.dart`), and Web (`PhoneInvoicePreviewCanvas.jsx`), increased official stamp height/width (`118x168` screen/web, `102x146` PDF) with improved rule clearance (`stampHeight * 0.94`), and added `resolveSignatoryCaption` upgrading legacy `'Authorized Signatory'` placeholders to `'Authorized Signature & Stamp'`.
+- [x] Task 3: Regression Test & Verification — Added shadowed-paper gradient test in `hand_stamped_visuals_test.dart`, bumped version to `1.0.0+103`, and verified `flutter analyze` (0 errors/warnings) and `flutter test test/features/invoices/` (51/51 passed).
+
 
 
 

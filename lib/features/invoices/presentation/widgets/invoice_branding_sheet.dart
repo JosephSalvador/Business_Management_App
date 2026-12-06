@@ -127,9 +127,13 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
     );
     _signatoryNameController =
         TextEditingController(text: org.authorizedSignatoryName ?? '');
-    _signatoryTitleController = TextEditingController(
-      text: org.authorizedSignatoryTitle ?? 'Authorized Signatory',
-    );
+    final initialTitle = (org.authorizedSignatoryTitle?.trim().isNotEmpty ??
+                false) &&
+            org.authorizedSignatoryTitle!.trim().toLowerCase() !=
+                'authorized signatory'
+        ? org.authorizedSignatoryTitle!.trim()
+        : 'Authorized Signature & Stamp';
+    _signatoryTitleController = TextEditingController(text: initialTitle);
     _monogramInitialsController = TextEditingController();
 
     final savedOrgPrefix = (org.invoicePrefix ?? '').trim().toUpperCase();
@@ -1451,8 +1455,6 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
                             ),
                             child: signatureBytes != null
                                 ? HandStampedSignatoryBlock(
-                                    headerText:
-                                        'FOR: ${(_nameController.text.trim().isNotEmpty ? _nameController.text.trim() : (widget.organization.name ?? "BUSINESS")).toUpperCase()}',
                                     signatureBytes: signatureBytes,
                                     signatoryName:
                                         _signatoryNameController.text.trim(),
@@ -1463,15 +1465,16 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
                                             ? _signatoryTitleController.text
                                                 .trim()
                                             : (isSw
-                                                ? 'Sahihi Iliyoidhinishwa'
-                                                : 'Authorized Signatory'),
+                                                ? 'Sahihi na Muhuri Rasmi'
+                                                : 'Authorized Signature & Stamp'),
                                     footerCaption: isSw
-                                        ? 'Sahihi & Mhuri (Hakikisho)'
-                                        : 'Authorized Signatory (Preview)',
+                                        ? 'Sahihi na Muhuri Rasmi'
+                                        : 'Authorized Signature & Stamp',
                                     primaryColor: _selectedBrandColor,
+                                    alignment: CrossAxisAlignment.center,
                                     seed: 'preview-stamp',
-                                    stampHeight: 92,
-                                    stampMaxWidth: 150,
+                                    stampHeight: 112,
+                                    stampMaxWidth: 164,
                                   )
                                 : SizedBox(
                                     height: 68,

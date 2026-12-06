@@ -244,7 +244,7 @@ function HandStampedSignatoryBlock({
         }`}
       >
         {hasStamp ? (
-          <div className={isCenter ? 'h-[82px] w-full' : 'h-[68px] w-full'} />
+          <div className={isCenter ? 'h-[108px] w-full' : 'h-[82px] w-full'} />
         ) : showItalicNameWhenNoImage && signatoryName ? (
           <div className="mt-2 mb-1 min-h-[28px] italic font-bold text-[15px] text-[#1E293B]">
             {signatoryName}
@@ -265,13 +265,13 @@ function HandStampedSignatoryBlock({
 
         {signatoryName && !(showItalicNameWhenNoImage && !hasStamp) && (
           <div
-            className="text-[11px] font-extrabold mt-1"
+            className="text-[11px] font-extrabold mt-1.5"
             style={{ color: primaryColor }}
           >
             {signatoryName}
           </div>
         )}
-        <div className="text-[10.5px] font-semibold text-[#334155] mt-1">
+        <div className="text-[10.5px] font-semibold text-[#334155] mt-1.5">
           {footerCaption || signatoryTitle}
         </div>
 
@@ -279,7 +279,7 @@ function HandStampedSignatoryBlock({
           <img
             src={signatureSrc}
             alt="Official Business Stamp"
-            className={`pointer-events-none absolute -top-1 max-h-[94px] max-w-[148px] object-contain opacity-[0.88] mix-blend-multiply ${
+            className={`pointer-events-none absolute -top-2 max-h-[118px] max-w-[168px] object-contain opacity-[0.88] mix-blend-multiply ${
               isCenter
                 ? 'left-1/2'
                 : isRight
@@ -701,10 +701,14 @@ export default function PhoneInvoicePreviewCanvas({
     (invoice.authorizedSignatoryName && invoice.authorizedSignatoryName.trim()) ||
     (org.authorizedSignatoryName && org.authorizedSignatoryName.trim()) ||
     '';
-  const signatoryTitle =
+  const rawTitle =
     (invoice.authorizedSignatoryTitle && invoice.authorizedSignatoryTitle.trim()) ||
     (org.authorizedSignatoryTitle && org.authorizedSignatoryTitle.trim()) ||
-    'Authorized Signature & Stamp';
+    '';
+  const signatoryTitle =
+    !rawTitle || rawTitle.toLowerCase() === 'authorized signatory'
+      ? 'Authorized Signature & Stamp'
+      : rawTitle;
 
   const lines = invoice.lines || [];
   const subtotal = Number(invoice.subtotal ?? invoice.totalAmount ?? 0);
@@ -926,11 +930,11 @@ export default function PhoneInvoicePreviewCanvas({
               <img
                 src={logoSrc}
                 alt="Logo"
-                className="max-h-[68px] max-w-[150px] object-contain mb-2"
+                className="max-h-[82px] max-w-[185px] object-contain mb-2"
               />
             ) : (
               <div
-                className="w-12 h-12 rounded-[10px] flex items-center justify-center text-white font-black text-[16px] mb-2"
+                className="w-16 h-16 rounded-[12px] flex items-center justify-center text-white font-black text-[19px] mb-2"
                 style={{ backgroundColor: primaryColor }}
               >
                 {initials}
@@ -1131,11 +1135,11 @@ export default function PhoneInvoicePreviewCanvas({
               <img
                 src={logoSrc}
                 alt="Business Logo"
-                className="max-h-[58px] max-w-[120px] object-contain rounded-[8px]"
+                className="max-h-[82px] max-w-[185px] object-contain rounded-[8px]"
               />
             ) : (
               <div
-                className="w-12 h-12 rounded-[10px] flex items-center justify-center text-white font-black text-[16px] shrink-0"
+                className="w-16 h-16 rounded-[12px] flex items-center justify-center text-white font-black text-[19px] shrink-0"
                 style={{ backgroundColor: primaryColor }}
               >
                 {initials}
