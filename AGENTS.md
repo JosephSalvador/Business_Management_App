@@ -406,6 +406,13 @@ documentation, migration, permissions, audit, API, offline, and sync are complet
 - [x] Task 3: Preview Overflow Fix & Widget Tests — Fixed mobile `RenderFlex` overflow in `invoice_a4_preview_card.dart`, added widget tests in `test/features/invoices/create_invoice_page_test.dart`, and verified `flutter analyze` and all 43 tests in `test/features/invoices/` pass.
 - [x] Task 4: Version Bump & Commit — Bumped client version to `1.0.0+98` in `pubspec.yaml` and `app_update_service.dart`.
 
+## Implementation Plan — Role-Adaptive Dashboard & Navigation (Invoice-Only / POS-Only / Unified) (Build 99)
+- [x] Task 1: Visual Mockup — Built `dashboard_role_previews.html` comparing Invoice Only, POS Only, and Unified (Both POS + Invoicing) layouts across Desktop/Web and Mobile in EN & SW.
+- [x] Task 2: Cashflow & Invoice Metrics — Added `CashflowComparisonChart` (`cashflow_comparison_chart.dart`) and `InvoiceDashboardMetrics` / `InvoiceSetupBanner` / `InvoiceFollowUpCard` / `RecentInvoicesCard` (`invoice_dashboard_sections.dart`) with multi-currency base aggregation (`baseTotalAmount`, `baseAmountPaid`, `baseBalanceDue`) and overdue sorting.
+- [x] Task 3: Adaptive DashboardPage — Updated `dashboard_page.dart` to render dedicated KPIs, headers, quick actions, comparison charts, and follow-up queues per workspace mode (`invoiceOnly`, `posOnly`, `unified`) and fixed mobile/desktop `RenderFlex` overflows in `_GreetingHeader` and `_SectionHeader`.
+- [x] Task 4: Adaptive HomePage Shell — Updated `home_page.dart` navigation (`Dashboard`, `Customers`, `Invoices`, `Reports`, `More` for Invoice-Only; 6-tab Desktop rail + Direct `Invoices` tab for Unified; original layout for POS-Only).
+- [x] Task 5: Tests & Version Bump — Added unit & widget tests in `test/features/dashboard/role_adaptive_dashboard_test.dart`, verified zero analyzer warnings and all dashboard + invoice tests passing, and bumped version to `1.0.0+99`.
+
 
 
 
