@@ -8,6 +8,7 @@ import '../../../settings/data/organization_providers.dart';
 import '../../../settings/data/organization_repository.dart';
 import '../../application/document_template_controller.dart';
 import '../../domain/document_template.dart';
+import 'hand_stamped_signatory_block.dart';
 
 /// Opens a comprehensive bottom sheet where any business user can:
 /// 1. Choose their Invoice Template Style (Modern Ribbon, Executive Corporate, Classic Grid, Custom Letterhead)
@@ -64,6 +65,8 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
 
   String? _logoBase64;
   String? _signatureBase64;
+  String? _rawSignatureBase64;
+  StampInkTone _stampInkTone = StampInkTone.original;
   String? _letterheadHeaderBase64;
   bool _hideHeaderForPrePrinted = false;
   double _prePrintedTopMarginMm = 45.0;
@@ -97,6 +100,7 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
     final org = widget.organization;
     _logoBase64 = org.logoBase64;
     _signatureBase64 = org.signatureBase64;
+    _rawSignatureBase64 = org.signatureBase64;
     _letterheadHeaderBase64 = org.letterheadHeaderBase64;
     _hideHeaderForPrePrinted = org.hideHeaderForPrePrinted;
     _prePrintedTopMarginMm = org.prePrintedTopMarginMm ?? 45.0;
@@ -232,7 +236,38 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
       final picked = await LogoPickerService.pickFromDevice();
       if (!mounted) return;
       if (picked != null && picked.isNotEmpty) {
-        setState(() => _signatureBase64 = picked);
+        _rawSignatureBase64 = picked;
+        final cleaned = await LogoPickerService.processUploadedStampBase64(
+          picked,
+          inkTone: _stampInkTone,
+        );
+        if (!mounted) return;
+        setState(() => _signatureBase64 = cleaned ?? picked);
+      }
+    } finally {
+      if (mounted) setState(() => _pickingSignature = false);
+    }
+  }
+
+  Future<void> _reprocessStamp(StampInkTone tone) async {
+    if (_pickingSignature) return;
+    final source = _rawSignatureBase64 ?? _signatureBase64;
+    if (source == null || source.isEmpty) {
+      setState(() => _stampInkTone = tone);
+      return;
+    }
+    setState(() {
+      _stampInkTone = tone;
+      _pickingSignature = true;
+    });
+    try {
+      final cleaned = await LogoPickerService.processUploadedStampBase64(
+        source,
+        inkTone: tone,
+      );
+      if (!mounted) return;
+      if (cleaned != null && cleaned.isNotEmpty) {
+        setState(() => _signatureBase64 = cleaned);
       }
     } finally {
       if (mounted) setState(() => _pickingSignature = false);
@@ -1386,11 +1421,11 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
                     _SectionHeader(
                       icon: Icons.draw_outlined,
                       title: isSw
-                          ? '4. Sahihi Rasmi (Signature / Stamp) na Masharti'
-                          : '4. Digital Signature / Stamp & Default Terms',
+                          ? '4. Mhuri Rasmi / Sahihi na Masharti'
+                          : '4. Official Stamp / Signature & Terms',
                       subtitle: isSw
-                          ? 'Pakia picha ya sahihi au mhuri ("Issued by, signature:") na masharti ya ankara'
-                          : 'Upload your signature/stamp image ("Issued by, signature:") and terms',
+                          ? 'Pakia picha ya mhuri wako kwenye karatasi nyeupe — app itaondoa karatasi na kuupanga kama umegongwa kwa mkono'
+                          : 'Upload a photo of your real stamp on white paper — background is removed and blended naturally over the signature line',
                     ),
                     const SizedBox(height: 12),
                     Container(
@@ -1402,67 +1437,186 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
                           color: AppColors.resolveBorder(context),
                         ),
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Container(
-                            width: 110,
-                            height: 60,
+                            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
                             decoration: BoxDecoration(
                               color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: AppColors.resolveBorder(context),
                               ),
                             ),
-                            clipBehavior: Clip.antiAlias,
                             child: signatureBytes != null
-                                ? Image.memory(
-                                    signatureBytes,
-                                    fit: BoxFit.contain,
+                                ? HandStampedSignatoryBlock(
+                                    headerText:
+                                        'FOR: ${(_nameController.text.trim().isNotEmpty ? _nameController.text.trim() : (widget.organization.name ?? "BUSINESS")).toUpperCase()}',
+                                    signatureBytes: signatureBytes,
+                                    signatoryName:
+                                        _signatoryNameController.text.trim(),
+                                    signatoryTitle:
+                                        _signatoryTitleController.text
+                                                .trim()
+                                                .isNotEmpty
+                                            ? _signatoryTitleController.text
+                                                .trim()
+                                            : (isSw
+                                                ? 'Sahihi Iliyoidhinishwa'
+                                                : 'Authorized Signatory'),
+                                    footerCaption: isSw
+                                        ? 'Sahihi & Mhuri (Hakikisho)'
+                                        : 'Authorized Signatory (Preview)',
+                                    primaryColor: _selectedBrandColor,
+                                    seed: 'preview-stamp',
+                                    stampHeight: 92,
+                                    stampMaxWidth: 150,
                                   )
-                                : Center(
-                                    child: Text(
-                                      isSw ? 'Hakuna Sahihi' : 'No Signature',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: AppColors.resolveTextSecondary(
-                                            context),
+                                : SizedBox(
+                                    height: 68,
+                                    child: Center(
+                                      child: Text(
+                                        isSw
+                                            ? 'Hakuna Mhuri / Sahihi bado'
+                                            : 'No Stamp / Signature uploaded',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.resolveTextSecondary(
+                                              context),
+                                        ),
                                       ),
                                     ),
                                   ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                          const SizedBox(height: 12),
+                          if (signatureBytes != null) ...[
+                            Text(
+                              isSw
+                                  ? 'Rangi ya Wino wa Mhuri:'
+                                  : 'Stamp Ink Cleanup:',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.resolveTextSecondary(context),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
                               children: [
-                                OutlinedButton.icon(
-                                  onPressed: _pickingSignature
-                                      ? null
-                                      : _pickSignatureFromGallery,
-                                  icon: const Icon(Icons.draw_outlined,
-                                      size: 16),
-                                  label: Text(
-                                    isSw
-                                        ? 'Pakia Picha ya Sahihi / Mhuri'
-                                        : 'Upload Signature / Stamp',
+                                for (final option in <(StampInkTone, String, Color)>[
+                                  (
+                                    StampInkTone.original,
+                                    isSw ? 'Asili' : 'Original',
+                                    const Color(0xFF475569),
                                   ),
-                                ),
-                                if (signatureBytes != null)
-                                  TextButton.icon(
-                                    onPressed: () => setState(
-                                        () => _signatureBase64 = null),
-                                    icon: const Icon(Icons.delete_outline,
-                                        size: 15, color: AppColors.error),
-                                    label: Text(
-                                      isSw ? 'Ondoa Sahihi' : 'Remove Signature',
-                                      style: const TextStyle(
-                                          color: AppColors.error, fontSize: 11),
+                                  (
+                                    StampInkTone.indigo,
+                                    isSw ? 'Bluu (Ofisi)' : 'Indigo Ink',
+                                    const Color(0xFF1B4F9C),
+                                  ),
+                                  (
+                                    StampInkTone.crimson,
+                                    isSw ? 'Nyekundu' : 'Crimson Ink',
+                                    const Color(0xFFB91C1C),
+                                  ),
+                                  (
+                                    StampInkTone.black,
+                                    isSw ? 'Nyeusi' : 'Black Ink',
+                                    const Color(0xFF0F172A),
+                                  ),
+                                ])
+                                  ChoiceChip(
+                                    label: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: option.$3,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          option.$2,
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                      ],
                                     ),
+                                    selected: _stampInkTone == option.$1,
+                                    onSelected: _pickingSignature
+                                        ? null
+                                        : (_) => _reprocessStamp(option.$1),
+                                    visualDensity: VisualDensity.compact,
                                   ),
                               ],
                             ),
+                            const SizedBox(height: 10),
+                          ],
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _pickingSignature
+                                      ? null
+                                      : _pickSignatureFromGallery,
+                                  icon: _pickingSignature
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.approval_outlined,
+                                          size: 16),
+                                  label: Text(
+                                    signatureBytes != null
+                                        ? (isSw
+                                            ? 'Badilisha Mhuri'
+                                            : 'Replace Stamp')
+                                        : (isSw
+                                            ? 'Pakia Mhuri / Sahihi'
+                                            : 'Upload Stamp / Signature'),
+                                  ),
+                                ),
+                              ),
+                              if (signatureBytes != null) ...[
+                                const SizedBox(width: 8),
+                                TextButton.icon(
+                                  onPressed: () => setState(() {
+                                    _signatureBase64 = null;
+                                    _rawSignatureBase64 = null;
+                                    _stampInkTone = StampInkTone.original;
+                                  }),
+                                  icon: const Icon(Icons.delete_outline,
+                                      size: 15, color: AppColors.error),
+                                  label: Text(
+                                    isSw ? 'Futa Mhuri' : 'Delete Stamp',
+                                    style: const TextStyle(
+                                        color: AppColors.error, fontSize: 11),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
+                          if (signatureBytes == null &&
+                              widget.organization.hasSignature) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              isSw
+                                  ? 'Mhuri umefutwa hapa — bonyeza Hifadhi ili kufuta kabisa kwenye akaunti na vifaa vyote.'
+                                  : 'Stamp cleared — tap Save to permanently wipe it from your account and devices.',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.error,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

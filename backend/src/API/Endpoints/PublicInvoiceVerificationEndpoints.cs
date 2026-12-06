@@ -41,6 +41,10 @@ public static class PublicInvoiceVerificationEndpoints
             .WithName("GetPublicInvoiceVerificationJson")
             .WithSummary("JSON representation of the verified invoice and issuer profile.");
 
+        publicApi.MapGet("/{token}/stamp", GetVerificationStampAsync)
+            .WithName("GetPublicInvoiceStamp")
+            .WithSummary("Streams the merchant stamp image for a verified invoice from object storage.");
+
         return app;
     }
 
@@ -114,8 +118,17 @@ public static class PublicInvoiceVerificationEndpoints
 
     private static async Task<IResult> GetVerificationJsonAsync(
         string token, ISender sender, CancellationToken cancellationToken)
+        => (await sender.Send(new GetPublicInvoiceVerificationQuery(token), cancellationToken)).ToApiResult();
+
+    private static async Task<IResult> GetVerificationStampAsync(
+        string token, HttpContext httpContext, ISender sender, CancellationToken cancellationToken)
     {
-        var result = await sender.Send(new GetPublicInvoiceVerificationQuery(token), cancellationToken);
-        return result.ToApiResult();
+        var result = await sender.Send(new GetPublicInvoiceStampQuery(token), cancellationToken);
+        if (result.IsFailure || result.Value is null)
+        {
+            return result.ToApiResult();
+        }
+        httpContext.Response.Headers.CacheControl = "no-store";
+        return Results.File(result.Value.Bytes, result.Value.ContentType);
     }
 }

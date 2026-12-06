@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart' show Options, ResponseType;
+
 import '../../../core/network/api_client.dart';
 import '../../../core/network/app_exception.dart';
 import '../../../core/storage/offline_cache_dao.dart';
@@ -132,6 +134,8 @@ class Organization {
     this.currency,
     this.logoBase64,
     this.signatureBase64,
+    this.stampKey,
+    this.stampUrl,
     this.letterheadHeaderBase64,
     this.prePrintedTopMarginMm,
     this.hideHeaderForPrePrinted = false,
@@ -163,6 +167,8 @@ class Organization {
   final String? currency;
   final String? logoBase64;
   final String? signatureBase64;
+  final String? stampKey;
+  final String? stampUrl;
   final String? letterheadHeaderBase64;
   final double? prePrintedTopMarginMm;
   final bool hideHeaderForPrePrinted;
@@ -184,7 +190,8 @@ class Organization {
 
   bool get hasLogo => logoBase64 != null && logoBase64!.trim().isNotEmpty;
   bool get hasSignature =>
-      signatureBase64 != null && signatureBase64!.trim().isNotEmpty;
+      (signatureBase64 != null && signatureBase64!.trim().isNotEmpty) ||
+      (stampKey != null && stampKey!.trim().isNotEmpty);
   bool get hasLetterheadHeader =>
       letterheadHeaderBase64 != null &&
       letterheadHeaderBase64!.trim().isNotEmpty;
@@ -241,6 +248,8 @@ class Organization {
       'currency': currency,
       'logoBase64': logoBase64,
       'signatureBase64': signatureBase64,
+      'stampKey': stampKey,
+      'stampUrl': stampUrl,
       'letterheadHeaderBase64': letterheadHeaderBase64,
       'prePrintedTopMarginMm': prePrintedTopMarginMm,
       'hideHeaderForPrePrinted': hideHeaderForPrePrinted,
@@ -330,6 +339,8 @@ class Organization {
       currency: json['currency'] as String?,
       logoBase64: json['logoBase64'] as String?,
       signatureBase64: json['signatureBase64'] as String?,
+      stampKey: json['stampKey'] as String?,
+      stampUrl: json['stampUrl'] as String?,
       letterheadHeaderBase64: json['letterheadHeaderBase64'] as String?,
       prePrintedTopMarginMm:
           (json['prePrintedTopMarginMm'] as num?)?.toDouble(),
@@ -363,6 +374,8 @@ class Organization {
     String? currency,
     String? logoBase64,
     String? signatureBase64,
+    String? stampKey,
+    String? stampUrl,
     String? letterheadHeaderBase64,
     double? prePrintedTopMarginMm,
     bool? hideHeaderForPrePrinted,
@@ -392,6 +405,8 @@ class Organization {
         currency: currency ?? this.currency,
         logoBase64: logoBase64 ?? this.logoBase64,
         signatureBase64: signatureBase64 ?? this.signatureBase64,
+        stampKey: stampKey ?? this.stampKey,
+        stampUrl: stampUrl ?? this.stampUrl,
         letterheadHeaderBase64:
             letterheadHeaderBase64 ?? this.letterheadHeaderBase64,
         prePrintedTopMarginMm:
@@ -411,6 +426,44 @@ class Organization {
         invoicePrefix: invoicePrefix ?? this.invoicePrefix,
         paymentAccounts: paymentAccounts ?? this.paymentAccounts,
       );
+
+  /// Explicitly sets stamp fields (allowing null wipes where [copyWith] preserves).
+  Organization copyWithNullableStamp({
+    required String? signatureBase64,
+    required String? stampKey,
+    required String? stampUrl,
+  }) =>
+      Organization(
+        name: name,
+        address: address,
+        phone: phone,
+        email: email,
+        website: website,
+        taxId: taxId,
+        vrn: vrn,
+        isVatRegistered: isVatRegistered,
+        defaultVatRate: defaultVatRate,
+        isTaxInclusive: isTaxInclusive,
+        countryCode: countryCode,
+        currency: currency,
+        logoBase64: logoBase64,
+        signatureBase64: signatureBase64,
+        stampKey: stampKey,
+        stampUrl: stampUrl,
+        letterheadHeaderBase64: letterheadHeaderBase64,
+        prePrintedTopMarginMm: prePrintedTopMarginMm,
+        hideHeaderForPrePrinted: hideHeaderForPrePrinted,
+        bankName: bankName,
+        bankAccountName: bankAccountName,
+        bankAccountNumber: bankAccountNumber,
+        bankBranchOrSwift: bankBranchOrSwift,
+        mobileMoneyDetails: mobileMoneyDetails,
+        invoiceTerms: invoiceTerms,
+        authorizedSignatoryName: authorizedSignatoryName,
+        authorizedSignatoryTitle: authorizedSignatoryTitle,
+        invoicePrefix: invoicePrefix,
+        paymentAccounts: paymentAccounts,
+      );
 }
 
 class OrganizationRepository {
@@ -424,6 +477,30 @@ class OrganizationRepository {
   final OfflineCacheDao? _cache;
 
   static const _cacheKey = 'organization_profile';
+  static const _pendingSyncKey = 'organization_profile_pending_sync';
+
+  static String? _cleanNullableString(
+    Map<String, dynamic> body,
+    String key,
+    String? currentValue,
+  ) {
+    if (!body.containsKey(key)) return currentValue;
+    final raw = body[key];
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  Future<bool> _hasPendingLocalChanges() async {
+    if (_cache == null) return false;
+    final state = await _cache.load(_pendingSyncKey);
+    return state?['pending'] == true;
+  }
+
+  Future<void> _setPendingLocalChanges(bool pending) async {
+    if (_cache == null) return;
+    await _cache.save(_pendingSyncKey, {'pending': pending});
+  }
 
   Future<Organization> get() async {
     Organization? cachedOrg;
@@ -433,6 +510,7 @@ class OrganizationRepository {
         cachedOrg = Organization.fromJson(cached);
       }
     }
+    final hasPending = await _hasPendingLocalChanges();
     try {
       final response = await _apiClient.get<dynamic>('/api/v1/organization');
       if (response.statusCode != 200 || response.data is! Map) {
@@ -441,7 +519,33 @@ class OrganizationRepository {
       final serverOrg = Organization.fromJson(
         Map<String, dynamic>.from(response.data as Map<dynamic, dynamic>),
       );
-      final merged = _mergeWithLocalFallback(serverOrg, cachedOrg);
+      var merged = hasPending && cachedOrg != null
+          ? _mergeWithLocalFallback(serverOrg, cachedOrg,
+              preservePendingMedia: true)
+          : _mergeWithLocalFallback(serverOrg, cachedOrg);
+
+      if (!(hasPending && cachedOrg != null)) {
+        if (serverOrg.stampKey == null || serverOrg.stampKey!.trim().isEmpty) {
+          // Stamp was never set or was wiped on another device -> clear local cache.
+          merged = merged.copyWithNullableStamp(
+            signatureBase64: null,
+            stampKey: null,
+            stampUrl: null,
+          );
+        } else if (serverOrg.stampKey == cachedOrg?.stampKey &&
+            cachedOrg?.signatureBase64 != null &&
+            cachedOrg!.signatureBase64!.trim().isNotEmpty) {
+          // Stamp key unchanged; reuse cached offline PNG bytes.
+          merged = merged.copyWith(signatureBase64: cachedOrg.signatureBase64);
+        } else {
+          // New or replaced stamp in Cloudflare R2 -> download bytes for offline use.
+          final downloadedBase64 = await _downloadStampBase64();
+          if (downloadedBase64 != null) {
+            merged = merged.copyWith(signatureBase64: downloadedBase64);
+          }
+        }
+      }
+
       if (_cache != null) {
         await _cache.save(_cacheKey, merged.toJson());
       }
@@ -504,15 +608,11 @@ class OrganizationRepository {
       currency: body.containsKey('currency')
           ? body['currency'] as String?
           : current.currency,
-      logoBase64: body.containsKey('logoBase64')
-          ? body['logoBase64'] as String?
-          : current.logoBase64,
-      signatureBase64: body.containsKey('signatureBase64')
-          ? body['signatureBase64'] as String?
-          : current.signatureBase64,
-      letterheadHeaderBase64: body.containsKey('letterheadHeaderBase64')
-          ? body['letterheadHeaderBase64'] as String?
-          : current.letterheadHeaderBase64,
+      logoBase64: _cleanNullableString(body, 'logoBase64', current.logoBase64),
+      signatureBase64:
+          _cleanNullableString(body, 'signatureBase64', current.signatureBase64),
+      letterheadHeaderBase64: _cleanNullableString(
+          body, 'letterheadHeaderBase64', current.letterheadHeaderBase64),
       prePrintedTopMarginMm: body.containsKey('prePrintedTopMarginMm')
           ? (body['prePrintedTopMarginMm'] as num?)?.toDouble()
           : current.prePrintedTopMarginMm,
@@ -576,8 +676,9 @@ class OrganizationRepository {
         'isTaxInclusive': optimistic.isTaxInclusive,
         'countryCode': optimistic.countryCode ?? 'TZ',
         'currency': optimistic.currency ?? 'TZS',
-        'logoBase64': optimistic.logoBase64,
-        'signatureBase64': optimistic.signatureBase64,
+        'logoBase64': body.containsKey('logoBase64')
+            ? (optimistic.logoBase64 ?? '')
+            : null,
         'letterheadHeaderBase64': optimistic.letterheadHeaderBase64,
         'prePrintedTopMarginMm': optimistic.prePrintedTopMarginMm,
         'hideHeaderForPrePrinted': optimistic.hideHeaderForPrePrinted,
@@ -600,24 +701,89 @@ class OrganizationRepository {
       if (response.statusCode != 200 || response.data is! Map) {
         throw ServerException('Jibu la mfumo halijui muundo sahihi.');
       }
-      final serverUpdated = Organization.fromJson(
+      var serverUpdated = Organization.fromJson(
         Map<String, dynamic>.from(response.data as Map<dynamic, dynamic>),
       );
-      final finalOrg = _mergeWithLocalFallback(serverUpdated, optimistic);
+
+      String? syncedLocalStampBase64;
+      final stampTouched = body.containsKey('signatureBase64');
+      if (stampTouched) {
+        if (optimistic.signatureBase64 == null) {
+          // Wipe stamp from Cloudflare R2 object storage and clear StampKey.
+          final delResp =
+              await _apiClient.delete<dynamic>('/api/v1/organization/stamp');
+          if (delResp.statusCode == 200 && delResp.data is Map) {
+            serverUpdated = Organization.fromJson(
+              Map<String, dynamic>.from(delResp.data as Map<dynamic, dynamic>),
+            );
+          }
+          syncedLocalStampBase64 = null;
+        } else if (optimistic.signatureBase64 != cachedOrg?.signatureBase64) {
+          // Upload new/replaced stamp PNG to Cloudflare R2 object storage.
+          final upResp = await _apiClient.post<dynamic>(
+            '/api/v1/organization/stamp',
+            body: <String, dynamic>{
+              'imageBase64': optimistic.signatureBase64,
+              'contentType': 'image/png',
+            },
+          );
+          if (upResp.statusCode == 200 && upResp.data is Map) {
+            serverUpdated = Organization.fromJson(
+              Map<String, dynamic>.from(upResp.data as Map<dynamic, dynamic>),
+            );
+          }
+          syncedLocalStampBase64 = optimistic.signatureBase64;
+        } else {
+          syncedLocalStampBase64 = optimistic.signatureBase64;
+        }
+      } else if (serverUpdated.stampKey != null &&
+          serverUpdated.stampKey == cachedOrg?.stampKey) {
+        syncedLocalStampBase64 = cachedOrg?.signatureBase64;
+      }
+
+      await _setPendingLocalChanges(false);
+      var finalOrg = _mergeWithLocalFallback(serverUpdated, optimistic);
+      if (stampTouched && optimistic.signatureBase64 == null) {
+        finalOrg = finalOrg.copyWithNullableStamp(
+          signatureBase64: null,
+          stampKey: null,
+          stampUrl: null,
+        );
+      } else if (syncedLocalStampBase64 != null) {
+        finalOrg = finalOrg.copyWith(signatureBase64: syncedLocalStampBase64);
+      }
       if (_cache != null) {
         await _cache.save(_cacheKey, finalOrg.toJson());
       }
       return finalOrg;
     } on AppException {
       if (_cache == null) rethrow;
+      await _setPendingLocalChanges(true);
       return optimistic;
     }
   }
 
+  Future<String?> _downloadStampBase64() async {
+    try {
+      final resp = await _apiClient.dio.get<List<int>>(
+        '/api/v1/organization/stamp',
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final bytes = resp.data;
+      if (resp.statusCode == 200 && bytes != null && bytes.isNotEmpty) {
+        return base64Encode(bytes);
+      }
+    } catch (_) {
+      // Non-fatal; offline PDF falls back to text signatory until online.
+    }
+    return null;
+  }
+
   Organization _mergeWithLocalFallback(
     Organization primary,
-    Organization? fallback,
-  ) {
+    Organization? fallback, {
+    bool preservePendingMedia = false,
+  }) {
     if (fallback == null) return primary;
     return Organization(
       name: primary.name ?? fallback.name,
@@ -634,8 +800,12 @@ class OrganizationRepository {
       isTaxInclusive: primary.isTaxInclusive || fallback.isTaxInclusive,
       countryCode: primary.countryCode ?? fallback.countryCode,
       currency: primary.currency ?? fallback.currency,
-      logoBase64: primary.logoBase64 ?? fallback.logoBase64,
-      signatureBase64: primary.signatureBase64 ?? fallback.signatureBase64,
+      logoBase64: preservePendingMedia ? fallback.logoBase64 : primary.logoBase64,
+      signatureBase64: preservePendingMedia
+          ? fallback.signatureBase64
+          : primary.signatureBase64,
+      stampKey: preservePendingMedia ? fallback.stampKey : primary.stampKey,
+      stampUrl: preservePendingMedia ? fallback.stampUrl : primary.stampUrl,
       letterheadHeaderBase64:
           primary.letterheadHeaderBase64 ?? fallback.letterheadHeaderBase64,
       prePrintedTopMarginMm:
@@ -664,4 +834,9 @@ class OrganizationRepository {
           : fallback.invoicePrefix,
     );
   }
+}
+
+extension OrganizationRepositoryStampX on OrganizationRepository {
+  /// Permanently wipes the uploaded stamp/signature from server and local cache.
+  Future<Organization> wipeSignatureStamp() => update({'signatureBase64': ''});
 }

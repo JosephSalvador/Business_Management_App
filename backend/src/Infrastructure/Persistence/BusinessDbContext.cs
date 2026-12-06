@@ -131,6 +131,7 @@ public sealed class BusinessDbContext : DbContext, IUnitOfWork
             entity.Property(t => t.Currency).IsRequired().HasMaxLength(3);
             entity.Property(t => t.TaxId).HasMaxLength(64);
             entity.Property(t => t.LogoBase64).HasColumnType("text");
+            entity.Property(t => t.StampKey).HasMaxLength(300);
             entity.Property(t => t.BankName).HasMaxLength(150);
             entity.Property(t => t.BankAccountName).HasMaxLength(200);
             entity.Property(t => t.BankAccountNumber).HasMaxLength(100);

@@ -31,6 +31,15 @@ public static class OrganizationEndpoints
         organization.MapPut("/", UpdateOrganizationAsync)
             .RequirePermission(PermissionNames.OrganizationsManage)
             .WithName("UpdateOrganization");
+        organization.MapPost("/stamp", UploadOrganizationStampAsync)
+            .RequirePermission(PermissionNames.OrganizationsManage)
+            .WithName("UploadOrganizationStamp");
+        organization.MapGet("/stamp", GetOrganizationStampAsync)
+            .RequirePermission(PermissionNames.OrganizationsView)
+            .WithName("GetOrganizationStamp");
+        organization.MapDelete("/stamp", DeleteOrganizationStampAsync)
+            .RequirePermission(PermissionNames.OrganizationsManage)
+            .WithName("DeleteOrganizationStamp");
         organization.MapPost("/onboarding", CompleteOnboardingAsync)
             .RequirePermission(PermissionNames.OrganizationsManage)
             .WithName("CompleteOnboarding");
@@ -76,6 +85,35 @@ public static class OrganizationEndpoints
         ISender sender,
         CancellationToken cancellationToken)
         => (await sender.Send(command, cancellationToken)).ToApiResult();
+
+    private static async Task<IResult> UploadOrganizationStampAsync(
+        UploadStampRequest request,
+        ISender sender,
+        CancellationToken cancellationToken)
+        => (await sender.Send(
+            new UploadOrganizationStampCommand(request.ImageBase64, request.ContentType ?? "image/png"),
+            cancellationToken)).ToApiResult();
+
+    private static async Task<IResult> GetOrganizationStampAsync(
+        HttpContext httpContext,
+        ISender sender,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetOrganizationStampQuery(), cancellationToken);
+        if (result.IsFailure || result.Value is null)
+        {
+            return result.ToApiResult();
+        }
+        httpContext.Response.Headers.CacheControl = "no-store";
+        return Results.File(result.Value.Bytes, result.Value.ContentType);
+    }
+
+    private static async Task<IResult> DeleteOrganizationStampAsync(
+        ISender sender,
+        CancellationToken cancellationToken)
+        => (await sender.Send(new DeleteOrganizationStampCommand(), cancellationToken)).ToApiResult();
+
+    private sealed record UploadStampRequest(string ImageBase64, string? ContentType = null);
 
     private static async Task<IResult> CompleteOnboardingAsync(
         CompleteOnboardingCommand command,

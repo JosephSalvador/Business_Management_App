@@ -24,6 +24,7 @@ public sealed class Tenant : AggregateRoot
     public string? Address { get; private set; }
     public string? TaxId { get; private set; }
     public string? LogoBase64 { get; private set; }
+    public string? StampKey { get; private set; }
     public string? BankName { get; private set; }
     public string? BankAccountName { get; private set; }
     public string? BankAccountNumber { get; private set; }
@@ -131,6 +132,9 @@ public sealed class Tenant : AggregateRoot
         Currency = currency.Trim().ToUpperInvariant();
         OnboardingCompletedAt = DateTime.UtcNow;
     }
+
+    public void SetStampKey(string? stampKey)
+        => StampKey = string.IsNullOrWhiteSpace(stampKey) ? null : stampKey.Trim();
 
     public void UpdateTags(string? tags) => Tags = string.IsNullOrWhiteSpace(tags) ? null : tags.Trim();
 

@@ -103,7 +103,8 @@ public sealed record PublicInvoiceVerificationTenantDto(
     string? BankBranchOrSwift,
     string? MobileMoneyDetails,
     string? PaymentAccountsJson,
-    string? InvoiceTerms);
+    string? InvoiceTerms,
+    string? StampUrl = null);
 
 public sealed record PublicInvoiceVerificationDto(
     Guid Id,

@@ -12,6 +12,7 @@ import '../../../settings/data/organization_repository.dart';
 import '../../application/document_template_controller.dart';
 import '../../domain/document_template.dart';
 import '../../domain/invoice.dart';
+import 'hand_stamped_signatory_block.dart';
 
 /// Renders an executive A4 paper visual preview of a [CustomerInvoice]
 /// directly inside the mobile or desktop screen so the user can inspect
@@ -807,60 +808,24 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
               const SizedBox(width: 12),
               Expanded(
                 flex: 5,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      isSwahili
-                          ? 'Imetolewa na, sahihi:'
-                          : 'Issued by, signature:',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1E293B),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (signatureBytes != null)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxHeight: 56,
-                          maxWidth: 150,
-                        ),
-                        child: Image.memory(
-                          signatureBytes,
-                          fit: BoxFit.contain,
-                        ),
-                      )
-                    else if (signatoryName.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Text(
-                          signatoryName,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontStyle: FontStyle.italic,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF1E293B),
-                          ),
-                        ),
-                      )
-                    else
-                      const SizedBox(height: 32),
-                    Container(
-                      width: 140,
-                      height: 1,
-                      color: _slate200,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      signatoryName.isNotEmpty ? signatoryName : signatoryTitle,
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        color: _slate500,
-                      ),
-                    ),
-                  ],
+                child: HandStampedSignatoryBlock(
+                  headerText: isSwahili
+                      ? 'Imetolewa na, sahihi:'
+                      : 'Issued by, signature:',
+                  headerColor: const Color(0xFF1E293B),
+                  headerFontSize: 10,
+                  signatureBytes: signatureBytes,
+                  signatoryName: signatoryName,
+                  signatoryTitle: signatoryTitle,
+                  footerCaption: signatoryTitle,
+                  primaryColor: const Color(0xFF1E293B),
+                  lineColor: _slate200,
+                  lineWidth: 148,
+                  alignment: CrossAxisAlignment.end,
+                  seed: invoice.displayNumber(),
+                  stampHeight: 96,
+                  stampMaxWidth: 148,
+                  showItalicNameWhenNoImage: true,
                 ),
               ),
             ],
@@ -1319,32 +1284,19 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (signatureBytes != null)
-                      SizedBox(
-                        height: 42,
-                        child: Image.memory(
-                          signatureBytes,
-                          fit: BoxFit.contain,
-                        ),
-                      )
-                    else
-                      const SizedBox(height: 28),
-                    Divider(height: 1, color: primaryColor),
-                    const SizedBox(height: 4),
-                    Text(
-                      isSwahili
-                          ? 'Imetolewa Na (Sahihi & Muhuri)'
-                          : 'Prepared & Authorized By',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: _slate700,
-                      ),
-                    ),
-                  ],
+                child: HandStampedSignatoryBlock(
+                  signatureBytes: signatureBytes,
+                  signatoryName: '',
+                  signatoryTitle: signatoryTitle,
+                  footerCaption: isSwahili
+                      ? 'Imetolewa Na (Sahihi & Muhuri)'
+                      : 'Prepared & Authorized By',
+                  primaryColor: primaryColor,
+                  lineColor: primaryColor,
+                  alignment: CrossAxisAlignment.start,
+                  seed: invoice.displayNumber(),
+                  stampHeight: 90,
+                  stampMaxWidth: 140,
                 ),
               ),
               const SizedBox(width: 24),
@@ -2318,55 +2270,26 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
         const SizedBox(width: 14),
         Expanded(
           child: Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: _slate200),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'FOR: ${(organization.name ?? "BUSINESS").toUpperCase()}',
-                  style: const TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color: _slate500,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                if (signatureBytes != null)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxHeight: 44,
-                      maxWidth: 140,
-                    ),
-                    child: Image.memory(
-                      signatureBytes,
-                      fit: BoxFit.contain,
-                    ),
-                  )
-                else
-                  const SizedBox(height: 18),
-                const Divider(height: 1, color: _slate700),
-                const SizedBox(height: 4),
-                if (signatoryName.isNotEmpty)
-                  Text(
-                    signatoryName,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: primaryColor,
-                    ),
-                  ),
-                Text(
+            child: HandStampedSignatoryBlock(
+              headerText: 'FOR: ${(organization.name ?? "BUSINESS").toUpperCase()}',
+              headerColor: _slate500,
+              headerFontSize: 9.5,
+              signatureBytes: signatureBytes,
+              signatoryName: signatoryName,
+              signatoryTitle: signatoryTitle,
+              footerCaption:
                   '$signatoryTitle • ${isSwahili ? "Sahihi & Muhuri" : "Signature & Stamp"}',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: _slate500,
-                  ),
-                ),
-              ],
+              primaryColor: primaryColor,
+              lineColor: _slate700,
+              alignment: CrossAxisAlignment.start,
+              seed: invoice.displayNumber(),
+              stampHeight: 96,
+              stampMaxWidth: 150,
             ),
           ),
         ),
@@ -2378,16 +2301,24 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 10.5, color: _slate700),
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.5, color: _slate700),
+          ),
         ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            color: Color(0xFF1E293B),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF1E293B),
+            ),
           ),
         ),
       ],

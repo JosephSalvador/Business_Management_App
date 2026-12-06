@@ -49,6 +49,8 @@ public sealed class S3FileStorage : IFileStorage
             Key = key,
             ContentType = contentType,
             InputStream = content,
+            // Required for Cloudflare R2 S3-compatible PutObject compatibility.
+            DisablePayloadSigning = true,
         }, ct);
 
         return key;

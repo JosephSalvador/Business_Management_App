@@ -320,6 +320,7 @@ app.MapFallback(async context =>
 var schemaSelfHealingStatements = new (string sql, string description)[]
 {
     (@"ALTER TABLE public.""Tenants"" ADD COLUMN IF NOT EXISTS ""LogoBase64"" text;", "Tenants.LogoBase64"),
+    (@"ALTER TABLE public.""Tenants"" ADD COLUMN IF NOT EXISTS ""StampKey"" character varying(300);", "Tenants.StampKey"),
     (@"ALTER TABLE public.""Tenants"" ADD COLUMN IF NOT EXISTS ""BankName"" character varying(150);", "Tenants.BankName"),
     (@"ALTER TABLE public.""Tenants"" ADD COLUMN IF NOT EXISTS ""BankAccountName"" character varying(200);", "Tenants.BankAccountName"),
     (@"ALTER TABLE public.""Tenants"" ADD COLUMN IF NOT EXISTS ""BankAccountNumber"" character varying(100);", "Tenants.BankAccountNumber"),

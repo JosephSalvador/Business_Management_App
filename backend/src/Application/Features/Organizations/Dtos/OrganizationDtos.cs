@@ -19,7 +19,9 @@ public sealed record OrganizationDto(
     string? InvoiceTerms = null,
     string? AuthorizedSignatoryName = null,
     string? AuthorizedSignatoryTitle = null,
-    string? PaymentAccountsJson = null)
+    string? PaymentAccountsJson = null,
+    string? StampKey = null,
+    string? StampUrl = null)
 {
     public string? Email => ContactEmail;
     public string? Phone => ContactPhone;
@@ -43,7 +45,9 @@ public sealed record TenantOrganizationDto(
     string? InvoiceTerms = null,
     string? AuthorizedSignatoryName = null,
     string? AuthorizedSignatoryTitle = null,
-    string? PaymentAccountsJson = null)
+    string? PaymentAccountsJson = null,
+    string? StampKey = null,
+    string? StampUrl = null)
 {
     public static TenantOrganizationDto From(OrganizationDto org) => new(
         org.Id,
@@ -63,7 +67,9 @@ public sealed record TenantOrganizationDto(
         org.InvoiceTerms,
         org.AuthorizedSignatoryName,
         org.AuthorizedSignatoryTitle,
-        org.PaymentAccountsJson);
+        org.PaymentAccountsJson,
+        org.StampKey,
+        org.StampUrl);
 
     public static TenantOrganizationDto From(Domain.Tenants.Tenant tenant) => new(
         tenant.Id,
@@ -83,6 +89,7 @@ public sealed record TenantOrganizationDto(
         tenant.InvoiceTerms,
         tenant.AuthorizedSignatoryName,
         tenant.AuthorizedSignatoryTitle,
-        tenant.PaymentAccountsJson);
+        tenant.PaymentAccountsJson,
+        tenant.StampKey);
 }
 
