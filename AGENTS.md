@@ -400,6 +400,12 @@ documentation, migration, permissions, audit, API, offline, and sync are complet
 - [x] Task 5: Localization & Unit Tests — Added EN/SW localization keys (`app_en.arb`, `app_sw.arb`, generated l10n), backend tests (`CustomerInvoiceTests.cs`, `ExchangeRateFeedServiceTests.cs`), and Flutter tests (`test/features/invoices/multi_currency_invoicing_test.dart`).
 - [x] Task 6: Version Bump & Staging Deployment — Bumped client version to `1.0.0+97` in `pubspec.yaml` and `app_update_service.dart`, added Currency & FX controls directly inside the Step 1 Item List in `create_invoice_page.dart`, and pushed to `feature/invoice-delivery` for staging CI/CD workflows.
 
+## Implementation Plan — 3-Stage Fintech Invoice Builder & Mobile Ergonomics (Build 98)
+- [x] Task 1: Design & Prototype — Created and refined `invoice_fintech_redesign.html` combining the 3-stage Fintech flow (`Buyer` -> `Items` -> `Finish`) with InvoiceHome completeness guardrails, free-typing custom items/services, and plain-language English/Swahili copy.
+- [x] Task 2: Rewrite `CreateInvoicePage` — Implemented the 3-stage Fintech builder in `lib/features/invoices/presentation/pages/create_invoice_page.dart` with seller readiness banner, buyer chips & payment-term tracking, in-stage currency chips + exchange rate, custom/catalog line cards with `Add Item` & `Pick Saved` below the last item (opening a modal bottom drawer), non-skippable Finish checklist, desktop split-screen A4 preview, and responsive Running Total row.
+- [x] Task 3: Preview Overflow Fix & Widget Tests — Fixed mobile `RenderFlex` overflow in `invoice_a4_preview_card.dart`, added widget tests in `test/features/invoices/create_invoice_page_test.dart`, and verified `flutter analyze` and all 43 tests in `test/features/invoices/` pass.
+- [x] Task 4: Version Bump & Commit — Bumped client version to `1.0.0+98` in `pubspec.yaml` and `app_update_service.dart`.
+
 
 
 

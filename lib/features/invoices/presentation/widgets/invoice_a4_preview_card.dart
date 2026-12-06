@@ -1937,18 +1937,21 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            isSwahili
-                                ? 'MAELEKEZO YA MALIPO (PAYMENT DETAILS)'
-                                : 'PAYMENT INSTRUCTIONS',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: primaryColor,
-                              letterSpacing: 0.4,
+                          Expanded(
+                            child: Text(
+                              isSwahili
+                                  ? 'MAELEKEZO YA MALIPO (PAYMENT DETAILS)'
+                                  : 'PAYMENT INSTRUCTIONS',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: primaryColor,
+                                letterSpacing: 0.4,
+                              ),
                             ),
                           ),
-                          if (onConfigureBranding != null)
+                          if (onConfigureBranding != null) ...[
+                            const SizedBox(width: 8),
                             InkWell(
                               onTap: onConfigureBranding,
                               child: Text(
@@ -1962,6 +1965,7 @@ class InvoiceA4PreviewCard extends ConsumerWidget {
                                 ),
                               ),
                             ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 6),
