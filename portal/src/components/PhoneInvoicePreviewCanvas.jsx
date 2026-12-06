@@ -71,6 +71,86 @@ export function resolveLogoSrc(logoBase64) {
   return `data:image/png;base64,${clean}`;
 }
 
+function getDeterministicStampAngleDeg(seed) {
+  const s = String(seed || '').trim();
+  if (!s) return -8.0;
+  let hash = 2166136261;
+  for (let i = 0; i < s.length; i += 1) {
+    hash ^= s.charCodeAt(i);
+    hash = (hash * 16777619) & 0x7fffffff;
+  }
+  const normalized = (hash % 1000) / 1000.0;
+  return -10.5 + normalized * 5.0;
+}
+
+function HandStampedSignatoryBlock({
+  headerText,
+  headerClassName = 'text-[10px] font-bold text-[#64748B] tracking-wide',
+  signatureSrc,
+  signatoryName,
+  signatoryTitle,
+  footerCaption,
+  primaryColor,
+  lineClassName = 'bg-[#334155]',
+  align = 'left',
+  seed,
+  showItalicNameWhenNoImage = false,
+}) {
+  const isRight = align === 'right';
+  const hasStamp = Boolean(signatureSrc);
+  const angle = getDeterministicStampAngleDeg(seed);
+
+  return (
+    <div className={isRight ? 'text-right' : 'text-left'}>
+      {headerText && <div className={headerClassName}>{headerText}</div>}
+      <div
+        className={`relative overflow-visible mt-1 ${
+          isRight ? 'flex flex-col items-end' : 'flex flex-col items-start'
+        }`}
+      >
+        {hasStamp ? (
+          <div className="h-[68px] w-full" />
+        ) : showItalicNameWhenNoImage && signatoryName ? (
+          <div className="mt-2 mb-1 min-h-[28px] italic font-bold text-[15px] text-[#1E293B]">
+            {signatoryName}
+          </div>
+        ) : (
+          <div className="h-[28px] w-full" />
+        )}
+
+        <div
+          className={`h-[1px] ${lineClassName} ${
+            isRight ? 'w-36 ml-auto' : 'w-full'
+          }`}
+        />
+
+        {signatoryName && !(showItalicNameWhenNoImage && !hasStamp) && (
+          <div
+            className="text-[11px] font-extrabold mt-1"
+            style={{ color: primaryColor }}
+          >
+            {signatoryName}
+          </div>
+        )}
+        <div className="text-[10px] text-[#64748B] mt-0.5">
+          {footerCaption || signatoryTitle}
+        </div>
+
+        {hasStamp && (
+          <img
+            src={signatureSrc}
+            alt="Official Business Stamp"
+            className={`pointer-events-none absolute -top-1 max-h-[88px] max-w-[144px] object-contain opacity-[0.88] mix-blend-multiply ${
+              isRight ? 'right-1' : 'left-1'
+            }`}
+            style={{ transform: `rotate(${angle.toFixed(2)}deg)` }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function formatMoney(amount, currency = 'TZS') {
   const num = Number(amount || 0);
   return `${currency} ${num.toLocaleString(undefined, {
@@ -120,6 +200,14 @@ export default function PhoneInvoicePreviewCanvas({
     invoice.number || invoice.invoiceNumber || invoice.id?.slice(0, 8) || 'INV-0001';
   const docTitle = (invoice.documentTitle || 'INVOICE').toUpperCase();
   const logoSrc = resolveLogoSrc(org.logoBase64);
+  const signatureSrc = resolveLogoSrc(
+    org.signatureBase64 ||
+      invoice.signatureBase64 ||
+      org.stampUrl ||
+      (org.stampKey
+        ? `/api/v1/organization/stamp?k=${encodeURIComponent(org.stampKey)}`
+        : null)
+  );
   const paymentInstructions = resolvePaymentInstructions(invoice, org);
   const notesAndTerms =
     (invoice.notes && invoice.notes.trim()) ||
@@ -556,18 +644,19 @@ export default function PhoneInvoicePreviewCanvas({
           </div>
 
           <div className="col-span-5 flex flex-col items-end justify-between">
-            <div className="text-right">
-              <div className="text-[10.5px] font-extrabold text-[#1E293B]">
-                Issued by, signature:
-              </div>
-              <div className="mt-3 mb-1 min-h-[28px] italic font-bold text-[15px] text-[#1E293B]">
-                {signatoryName || ''}
-              </div>
-              <div className="w-36 h-[1px] bg-[#CBD5E1] ml-auto" />
-              <div className="text-[10px] text-[#64748B] mt-1">
-                {signatoryName ? `${signatoryName} (${signatoryTitle})` : signatoryTitle}
-              </div>
-            </div>
+            <HandStampedSignatoryBlock
+              headerText="Issued by, signature:"
+              headerClassName="text-[10.5px] font-extrabold text-[#1E293B]"
+              signatureSrc={signatureSrc}
+              signatoryName={signatoryName}
+              signatoryTitle={signatoryTitle}
+              footerCaption={signatoryTitle}
+              primaryColor="#1E293B"
+              lineClassName="bg-[#CBD5E1]"
+              align="right"
+              seed={invoiceNumber}
+              showItalicNameWhenNoImage
+            />
           </div>
         </div>
 
@@ -919,20 +1008,18 @@ export default function PhoneInvoicePreviewCanvas({
             </div>
           </div>
 
-          <div className="text-right">
-            <div className="min-h-[28px] italic font-bold text-[15px] text-[#0F172A]">
-              {signatoryName || ''}
-            </div>
-            <div className="w-44 h-[1.5px] bg-[#94A3B8] ml-auto" />
-            <div
-              className="text-[11px] font-extrabold mt-1"
-              style={{ color: primaryColor }}
-            >
-              {signatoryName || signatoryTitle}
-            </div>
-            {signatoryName && (
-              <div className="text-[10px] text-[#64748B]">{signatoryTitle}</div>
-            )}
+          <div className="min-w-[210px] max-w-[270px] flex-1 border border-[#E2E8F0] rounded-[8px] px-3 py-2.5">
+            <HandStampedSignatoryBlock
+              headerText={`FOR: ${(org.name || 'BUSINESS').toUpperCase()}`}
+              signatureSrc={signatureSrc}
+              signatoryName={signatoryName}
+              signatoryTitle={signatoryTitle}
+              footerCaption={`${signatoryTitle} • Signature & Stamp`}
+              primaryColor={primaryColor}
+              lineClassName="bg-[#475569]"
+              align="left"
+              seed={invoiceNumber}
+            />
           </div>
         </div>
       </div>

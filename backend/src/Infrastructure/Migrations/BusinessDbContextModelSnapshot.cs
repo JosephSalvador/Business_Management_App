@@ -3934,6 +3934,10 @@ namespace BusinessOS.Infrastructure.Migrations
                     b.Property<string>("LogoBase64")
                         .HasColumnType("text");
 
+                    b.Property<string>("StampKey")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<string>("MobileMoneyDetails")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");

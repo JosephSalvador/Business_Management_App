@@ -576,16 +576,30 @@ public static class InvoiceVerificationHtmlRenderer
         sb.AppendLine("        </div>");
         sb.AppendLine("      </div>");
 
-        // Signatory if present
-        if (!string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryName))
+        // Signatory & Uploaded Stamp if present
+        var stampSrc = ResolveSafeImageSrc(invoice.Organization.StampUrl);
+        if (stampSrc is not null || !string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryName))
         {
-            sb.AppendLine("      <div style=\"display:flex;justify-content:flex-end;margin-top:20px;\">");
-            sb.AppendLine("        <div style=\"text-align:right;border-top:1px solid var(--neutral-300);padding-top:8px;min-width:200px;\">");
-            sb.AppendLine($"          <div style=\"font-weight:700;font-size:13px;\">{Escape(invoice.AuthorizedSignatoryName)}</div>");
+            sb.AppendLine("      <div style=\"display:flex;justify-content:flex-end;margin-top:24px;\">");
+            sb.AppendLine("        <div style=\"position:relative;text-align:right;min-width:210px;\">");
+            if (stampSrc is not null)
+            {
+                sb.AppendLine($"          <img src=\"{Escape(stampSrc)}\" alt=\"Official Business Stamp\" style=\"position:relative;z-index:2;max-height:90px;max-width:148px;object-fit:contain;transform:rotate(-8deg);opacity:0.88;mix-blend-mode:multiply;margin-bottom:-18px;pointer-events:none;\" />");
+            }
+            else
+            {
+                sb.AppendLine("          <div style=\"height:24px;\"></div>");
+            }
+            sb.AppendLine("          <div style=\"border-top:1px solid var(--neutral-300);padding-top:8px;\">");
+            if (!string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryName))
+            {
+                sb.AppendLine($"            <div style=\"font-weight:700;font-size:13px;\">{Escape(invoice.AuthorizedSignatoryName)}</div>");
+            }
             if (!string.IsNullOrWhiteSpace(invoice.AuthorizedSignatoryTitle))
             {
-                sb.AppendLine($"          <div style=\"font-size:12px;color:var(--neutral-600);\">{Escape(invoice.AuthorizedSignatoryTitle)}</div>");
+                sb.AppendLine($"            <div style=\"font-size:12px;color:var(--neutral-600);\">{Escape(invoice.AuthorizedSignatoryTitle)}</div>");
             }
+            sb.AppendLine("          </div>");
             sb.AppendLine("        </div>");
             sb.AppendLine("      </div>");
         }
@@ -614,4 +628,17 @@ public static class InvoiceVerificationHtmlRenderer
     }
 
     private static string Escape(string? input) => WebUtility.HtmlEncode(input ?? string.Empty);
+
+    private static string? ResolveSafeImageSrc(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("/", StringComparison.Ordinal))
+        {
+            return trimmed;
+        }
+        return null;
+    }
 }

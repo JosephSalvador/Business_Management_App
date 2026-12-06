@@ -1,8 +1,10 @@
 using BusinessOS.Application.Features.Common;
 using BusinessOS.Application.Features.Invoicing.Commands;
+using BusinessOS.Application.Features.Organizations.Commands;
 using BusinessOS.Application.Ports;
 using BusinessOS.Domain.Invoicing;
 using BusinessOS.Shared;
+using BusinessOS.Shared.Storage;
 using MediatR;
 
 namespace BusinessOS.Application.Features.Invoicing.Queries;
@@ -86,13 +88,16 @@ public sealed class GetPublicInvoiceVerificationQueryHandler
 {
     private readonly ICustomerInvoiceRepository _invoices;
     private readonly ITenantRepository _tenants;
+    private readonly IFileStorage _fileStorage;
 
     public GetPublicInvoiceVerificationQueryHandler(
         ICustomerInvoiceRepository invoices,
-        ITenantRepository tenants)
+        ITenantRepository tenants,
+        IFileStorage fileStorage)
     {
         _invoices = invoices;
         _tenants = tenants;
+        _fileStorage = fileStorage;
     }
 
     public async Task<Result<PublicInvoiceVerificationDto>> Handle(
@@ -110,6 +115,15 @@ public sealed class GetPublicInvoiceVerificationQueryHandler
         }
 
         var tenant = await _tenants.GetByIdAsync(invoice.TenantId, cancellationToken);
+        string? stampUrl = null;
+        if (tenant is not null && !string.IsNullOrWhiteSpace(tenant.StampKey))
+        {
+            var publicUrl = _fileStorage.GetPublicUrl(tenant.StampKey);
+            stampUrl = string.IsNullOrWhiteSpace(publicUrl)
+                ? $"/api/v1/public/invoices/{Uri.EscapeDataString(invoice.VerificationToken)}/stamp"
+                : publicUrl;
+        }
+
         var orgDto = new PublicInvoiceVerificationTenantDto(
             tenant?.Name ?? "Verified Merchant",
             tenant?.TaxId,
@@ -123,7 +137,8 @@ public sealed class GetPublicInvoiceVerificationQueryHandler
             tenant?.BankBranchOrSwift,
             tenant?.MobileMoneyDetails,
             tenant?.PaymentAccountsJson,
-            tenant?.InvoiceTerms);
+            tenant?.InvoiceTerms,
+            stampUrl);
 
         var lines = invoice.Lines
             .OrderBy(l => l.OrderIndex)
@@ -182,5 +197,59 @@ public sealed class GetPublicInvoiceVerificationQueryHandler
             BaseTotalAmount: invoice.BaseTotalAmount);
 
         return Result.Success(dto);
+    }
+}
+
+public sealed record GetPublicInvoiceStampQuery(string Token)
+    : IRequest<Result<OrganizationStampBinary>>;
+
+public sealed class GetPublicInvoiceStampQueryHandler
+    : IRequestHandler<GetPublicInvoiceStampQuery, Result<OrganizationStampBinary>>
+{
+    private readonly ICustomerInvoiceRepository _invoices;
+    private readonly ITenantRepository _tenants;
+    private readonly IFileStorage _fileStorage;
+
+    public GetPublicInvoiceStampQueryHandler(
+        ICustomerInvoiceRepository invoices,
+        ITenantRepository tenants,
+        IFileStorage fileStorage)
+    {
+        _invoices = invoices;
+        _tenants = tenants;
+        _fileStorage = fileStorage;
+    }
+
+    public async Task<Result<OrganizationStampBinary>> Handle(
+        GetPublicInvoiceStampQuery query, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(query.Token))
+        {
+            return Error.Validation("Verification token is required.");
+        }
+
+        var invoice = await _invoices.GetByVerificationTokenAsync(query.Token.Trim(), cancellationToken);
+        if (invoice is null)
+        {
+            return Error.NotFound("Invoice not found.");
+        }
+
+        var tenant = await _tenants.GetByIdAsync(invoice.TenantId, cancellationToken);
+        if (tenant is null || string.IsNullOrWhiteSpace(tenant.StampKey))
+        {
+            return Error.NotFound("Stamp not found.");
+        }
+
+        try
+        {
+            await using var stream = await _fileStorage.GetAsync(tenant.StampKey, cancellationToken);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms, cancellationToken);
+            return Result.Success(new OrganizationStampBinary(ms.ToArray(), "image/png"));
+        }
+        catch (FileNotFoundException)
+        {
+            return Error.NotFound("Stamp file not found.");
+        }
     }
 }

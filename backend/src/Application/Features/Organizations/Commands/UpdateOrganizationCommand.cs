@@ -1,6 +1,7 @@
 using BusinessOS.Application.Features.Organizations.Dtos;
 using BusinessOS.Application.Ports;
 using BusinessOS.Shared;
+using BusinessOS.Shared.Storage;
 using MediatR;
 
 namespace BusinessOS.Application.Features.Organizations.Commands;
@@ -31,11 +32,16 @@ public sealed class UpdateOrganizationCommandHandler
 {
     private readonly ITenantContext _tenantContext;
     private readonly ITenantRepository _tenants;
+    private readonly IFileStorage _fileStorage;
 
-    public UpdateOrganizationCommandHandler(ITenantContext tenantContext, ITenantRepository tenants)
+    public UpdateOrganizationCommandHandler(
+        ITenantContext tenantContext,
+        ITenantRepository tenants,
+        IFileStorage fileStorage)
     {
         _tenantContext = tenantContext;
         _tenants = tenants;
+        _fileStorage = fileStorage;
     }
 
     public async Task<Result<OrganizationDto>> Handle(
@@ -77,27 +83,6 @@ public sealed class UpdateOrganizationCommandHandler
             tenant.UpdateCurrency(command.Currency);
         }
 
-        var dto = new OrganizationDto(
-            tenant.Id,
-            tenant.Name,
-            tenant.ContactEmail,
-            tenant.ContactPhone,
-            tenant.Address,
-            tenant.Currency,
-            tenant.CountryCode,
-            tenant.TaxId,
-            tenant.IsActive,
-            tenant.LogoBase64,
-            tenant.BankName,
-            tenant.BankAccountName,
-            tenant.BankAccountNumber,
-            tenant.BankBranchOrSwift,
-            tenant.MobileMoneyDetails,
-            tenant.InvoiceTerms,
-            tenant.AuthorizedSignatoryName,
-            tenant.AuthorizedSignatoryTitle,
-            tenant.PaymentAccountsJson);
-
-        return Result.Success(dto);
+        return Result.Success(OrganizationDtoMapper.ToDto(tenant, _fileStorage));
     }
 }

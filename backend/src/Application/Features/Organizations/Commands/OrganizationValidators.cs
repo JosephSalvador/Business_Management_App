@@ -29,6 +29,7 @@ public sealed class UpdateOrganizationCommandValidator : AbstractValidator<Updat
         RuleFor(x => x.InvoiceTerms).MaximumLength(2000);
         RuleFor(x => x.AuthorizedSignatoryName).MaximumLength(150);
         RuleFor(x => x.AuthorizedSignatoryTitle).MaximumLength(150);
+        RuleFor(x => x.LogoBase64).MaximumLength(2_000_000).When(x => x.LogoBase64 != null);
     }
 }
 

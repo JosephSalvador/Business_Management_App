@@ -1,6 +1,8 @@
+using BusinessOS.Application.Features.Organizations.Commands;
 using BusinessOS.Application.Features.Organizations.Dtos;
 using BusinessOS.Application.Ports;
 using BusinessOS.Shared;
+using BusinessOS.Shared.Storage;
 using MediatR;
 
 namespace BusinessOS.Application.Features.Organizations.Queries;
@@ -11,11 +13,16 @@ public sealed class GetOrganizationQueryHandler : IRequestHandler<GetOrganizatio
 {
     private readonly ITenantContext _tenantContext;
     private readonly ITenantRepository _tenants;
+    private readonly IFileStorage _fileStorage;
 
-    public GetOrganizationQueryHandler(ITenantContext tenantContext, ITenantRepository tenants)
+    public GetOrganizationQueryHandler(
+        ITenantContext tenantContext,
+        ITenantRepository tenants,
+        IFileStorage fileStorage)
     {
         _tenantContext = tenantContext;
         _tenants = tenants;
+        _fileStorage = fileStorage;
     }
 
     public async Task<Result<OrganizationDto>> Handle(
@@ -27,26 +34,6 @@ public sealed class GetOrganizationQueryHandler : IRequestHandler<GetOrganizatio
             return Error.NotFound("Organization not found.");
         }
 
-        var dto = new OrganizationDto(
-            tenant.Id,
-            tenant.Name,
-            tenant.ContactEmail,
-            tenant.ContactPhone,
-            tenant.Address,
-            tenant.Currency,
-            tenant.CountryCode,
-            tenant.TaxId,
-            tenant.IsActive,
-            tenant.LogoBase64,
-            tenant.BankName,
-            tenant.BankAccountName,
-            tenant.BankAccountNumber,
-            tenant.BankBranchOrSwift,
-            tenant.MobileMoneyDetails,
-            tenant.InvoiceTerms,
-            tenant.AuthorizedSignatoryName,
-            tenant.AuthorizedSignatoryTitle);
-
-        return Result.Success(dto);
+        return Result.Success(OrganizationDtoMapper.ToDto(tenant, _fileStorage));
     }
 }

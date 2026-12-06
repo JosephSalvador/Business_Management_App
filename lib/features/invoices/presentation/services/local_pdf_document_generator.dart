@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../../core/config/app_config.dart';
+import '../../../../core/platform/logo_picker_service.dart';
 import '../../../../shared/format/currency_registry.dart';
 import '../../../settings/data/organization_repository.dart';
 import '../../domain/delivery_note.dart';
@@ -810,47 +811,24 @@ class LocalPdfDocumentGenerator {
           pw.SizedBox(width: 14),
           pw.Expanded(
             flex: 4,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                pw.Text(
-                  isSwahili ? 'Imetolewa na, sahihi:' : 'Issued by, signature:',
-                  style: pw.TextStyle(
-                    color: _defaultPrimary,
-                    fontSize: 8.5,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.SizedBox(height: 6),
-                if (signatureImage != null)
-                  pw.Container(
-                    height: 46,
-                    width: 130,
-                    alignment: pw.Alignment.centerRight,
-                    child: pw.Image(signatureImage, fit: pw.BoxFit.contain),
-                  )
-                else if (signatoryName.isNotEmpty)
-                  pw.Padding(
-                    padding: const pw.EdgeInsets.symmetric(vertical: 6),
-                    child: pw.Text(
-                      signatoryName,
-                      style: pw.TextStyle(
-                        color: _defaultPrimary,
-                        fontSize: 13,
-                        fontWeight: pw.FontWeight.bold,
-                        fontStyle: pw.FontStyle.italic,
-                      ),
-                    ),
-                  )
-                else
-                  pw.SizedBox(height: 24),
-                pw.Container(width: 120, height: 0.7, color: _slate200),
-                pw.SizedBox(height: 3),
-                pw.Text(
-                  signatoryName.isNotEmpty ? signatoryName : signatoryTitle,
-                  style: const pw.TextStyle(color: _slate500, fontSize: 8),
-                ),
-              ],
+            child: _buildPdfHandStampedSignatoryBlock(
+              headerText: isSwahili
+                  ? 'Imetolewa na, sahihi:'
+                  : 'Issued by, signature:',
+              headerColor: _defaultPrimary,
+              headerFontSize: 8.5,
+              signatureImage: signatureImage,
+              signatoryName: signatoryName,
+              signatoryTitle: signatoryTitle,
+              footerCaption: signatoryTitle,
+              primaryColor: _defaultPrimary,
+              lineColor: _slate200,
+              lineWidth: 128,
+              alignRight: true,
+              seed: invoice.displayNumber(),
+              stampHeight: 78,
+              stampMaxWidth: 124,
+              showItalicNameWhenNoImage: true,
             ),
           ),
         ],
@@ -1204,28 +1182,19 @@ class LocalPdfDocumentGenerator {
         crossAxisAlignment: pw.CrossAxisAlignment.end,
         children: [
           pw.Expanded(
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                if (signatureImage != null)
-                  pw.Container(
-                    height: 40,
-                    child: pw.Image(signatureImage, fit: pw.BoxFit.contain),
-                  )
-                else
-                  pw.SizedBox(height: 24),
-                pw.Divider(color: primaryColor, thickness: 0.8),
-                pw.Text(
-                  isSwahili
-                      ? 'Imetolewa Na (Sahihi & Muhuri)'
-                      : 'Prepared & Authorized By',
-                  style: pw.TextStyle(
-                    color: _slate700,
-                    fontSize: 8.5,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-              ],
+            child: _buildPdfHandStampedSignatoryBlock(
+              signatureImage: signatureImage,
+              signatoryName: '',
+              signatoryTitle: signatoryTitle,
+              footerCaption: isSwahili
+                  ? 'Imetolewa Na (Sahihi & Muhuri)'
+                  : 'Prepared & Authorized By',
+              primaryColor: primaryColor,
+              lineColor: primaryColor,
+              alignRight: false,
+              seed: invoice.displayNumber(),
+              stampHeight: 74,
+              stampMaxWidth: 120,
             ),
           ),
           pw.SizedBox(width: 24),
@@ -1956,54 +1925,152 @@ class LocalPdfDocumentGenerator {
           pw.SizedBox(width: 14),
           pw.Expanded(
             child: pw.Container(
-              padding: const pw.EdgeInsets.all(10),
+              padding: const pw.EdgeInsets.fromLTRB(10, 10, 10, 9),
               decoration: pw.BoxDecoration(
                 border: pw.Border.all(color: _slate200, width: 0.6),
                 borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
               ),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    'FOR: ${orgName.toUpperCase()}',
-                    style: pw.TextStyle(
-                      color: _slate500,
-                      fontSize: 8,
-                      fontWeight: pw.FontWeight.bold,
-                    ),
-                  ),
-                  if (signatureImage != null) ...[
-                    pw.SizedBox(height: 4),
-                    pw.Container(
-                      height: 36,
-                      child: pw.Image(signatureImage, fit: pw.BoxFit.contain),
-                    ),
-                  ] else
-                    pw.SizedBox(height: 18),
-                  pw.Divider(color: _slate700, thickness: 0.6),
-                  if (signatoryName.isNotEmpty)
-                    pw.Text(
-                      signatoryName,
-                      style: pw.TextStyle(
-                        color: primaryColor,
-                        fontSize: 9.5,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
-                    ),
-                  pw.Text(
+              child: _buildPdfHandStampedSignatoryBlock(
+                headerText: 'FOR: ${orgName.toUpperCase()}',
+                headerColor: _slate500,
+                headerFontSize: 8,
+                signatureImage: signatureImage,
+                signatoryName: signatoryName,
+                signatoryTitle: signatoryTitle,
+                footerCaption:
                     '$signatoryTitle  |  ${isSwahili ? "Sahihi & Muhuri" : "Signature & Official Stamp"}',
-                    style: const pw.TextStyle(
-                      color: _slate500,
-                      fontSize: 8,
-                    ),
-                  ),
-                ],
+                primaryColor: primaryColor,
+                lineColor: _slate700,
+                alignRight: false,
+                seed: invoice.displayNumber(),
+                stampHeight: 78,
+                stampMaxWidth: 126,
               ),
             ),
           ),
         ],
       ),
     ];
+  }
+
+  pw.Widget _buildPdfHandStampedSignatoryBlock({
+    String? headerText,
+    PdfColor headerColor = _slate500,
+    double headerFontSize = 8,
+    required pw.MemoryImage? signatureImage,
+    required String signatoryName,
+    required String signatoryTitle,
+    String? footerCaption,
+    required PdfColor primaryColor,
+    PdfColor lineColor = _slate700,
+    bool alignRight = false,
+    required String seed,
+    double stampHeight = 76,
+    double stampMaxWidth = 124,
+    double? lineWidth,
+    bool showItalicNameWhenNoImage = false,
+  }) {
+    final hasStamp = signatureImage != null;
+    // PDF Y-axis points upward, so negate screen angle for matching visual tilt.
+    final pdfAngle = -LogoPickerService.stampRotationRadians(seed);
+
+    return pw.Column(
+      mainAxisSize: pw.MainAxisSize.min,
+      crossAxisAlignment:
+          alignRight ? pw.CrossAxisAlignment.end : pw.CrossAxisAlignment.start,
+      children: [
+        if (headerText != null && headerText.trim().isNotEmpty) ...[
+          pw.Text(
+            headerText,
+            style: pw.TextStyle(
+              color: headerColor,
+              fontSize: headerFontSize,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+          pw.SizedBox(height: hasStamp ? 4 : 6),
+        ],
+        pw.Stack(
+          overflow: pw.Overflow.visible,
+          alignment:
+              alignRight ? pw.Alignment.topRight : pw.Alignment.topLeft,
+          children: [
+            pw.Column(
+              mainAxisSize: pw.MainAxisSize.min,
+              crossAxisAlignment: alignRight
+                  ? pw.CrossAxisAlignment.end
+                  : pw.CrossAxisAlignment.start,
+              children: [
+                if (hasStamp)
+                  pw.SizedBox(height: stampHeight * 0.72)
+                else if (showItalicNameWhenNoImage &&
+                    signatoryName.trim().isNotEmpty)
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(vertical: 6),
+                    child: pw.Text(
+                      signatoryName,
+                      style: pw.TextStyle(
+                        color: _defaultPrimary,
+                        fontSize: 13,
+                        fontWeight: pw.FontWeight.bold,
+                        fontStyle: pw.FontStyle.italic,
+                      ),
+                    ),
+                  )
+                else
+                  pw.SizedBox(height: 22),
+                pw.Container(
+                  width: lineWidth ?? double.infinity,
+                  height: 0.7,
+                  color: lineColor,
+                ),
+                pw.SizedBox(height: 4),
+                if (signatoryName.trim().isNotEmpty &&
+                    !(showItalicNameWhenNoImage && !hasStamp))
+                  pw.Text(
+                    signatoryName,
+                    style: pw.TextStyle(
+                      color: primaryColor,
+                      fontSize: 9.5,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                pw.Text(
+                  footerCaption ?? signatoryTitle,
+                  style: const pw.TextStyle(
+                    color: _slate500,
+                    fontSize: 8,
+                  ),
+                ),
+              ],
+            ),
+            if (hasStamp)
+              pw.Positioned(
+                top: -3,
+                left: alignRight ? null : 4,
+                right: alignRight ? 4 : null,
+                child: pw.Transform.rotate(
+                  angle: pdfAngle,
+                  alignment: pw.Alignment.center,
+                  child: pw.Opacity(
+                    opacity: 0.86,
+                    child: pw.Container(
+                      constraints: pw.BoxConstraints(
+                        maxHeight: stampHeight,
+                        maxWidth: stampMaxWidth,
+                      ),
+                      child: pw.Image(
+                        signatureImage,
+                        fit: pw.BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   // =========================================================================
@@ -2293,6 +2360,7 @@ class LocalPdfDocumentGenerator {
             : 'Biashara Yetu';
 
     final logoImage = _decodeLogo(organization?.logoBase64);
+    final signatureImage = _decodeLogo(organization?.signatureBase64);
 
     final words =
         orgName.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
@@ -2736,16 +2804,52 @@ class LocalPdfDocumentGenerator {
                         style:
                             const pw.TextStyle(color: _slate700, fontSize: 8),
                       ),
-                      pw.SizedBox(height: 16),
-                      pw.Row(
+                      pw.SizedBox(height: signatureImage != null ? 6 : 16),
+                      pw.Stack(
+                        overflow: pw.Overflow.visible,
                         children: [
-                          pw.Text('Sign: ____________',
-                              style: const pw.TextStyle(
-                                  color: _slate500, fontSize: 8)),
-                          pw.Spacer(),
-                          pw.Text('Date: ____________',
-                              style: const pw.TextStyle(
-                                  color: _slate500, fontSize: 8)),
+                          pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              if (signatureImage != null)
+                                pw.SizedBox(height: 42),
+                              pw.Row(
+                                children: [
+                                  pw.Text('Sign: ____________',
+                                      style: const pw.TextStyle(
+                                          color: _slate500, fontSize: 8)),
+                                  pw.Spacer(),
+                                  pw.Text('Date: ____________',
+                                      style: const pw.TextStyle(
+                                          color: _slate500, fontSize: 8)),
+                                ],
+                              ),
+                            ],
+                          ),
+                          if (signatureImage != null)
+                            pw.Positioned(
+                              top: -4,
+                              left: 16,
+                              child: pw.Transform.rotate(
+                                angle: -LogoPickerService.stampRotationRadians(
+                                  note.number,
+                                ),
+                                alignment: pw.Alignment.center,
+                                child: pw.Opacity(
+                                  opacity: 0.86,
+                                  child: pw.Container(
+                                    constraints: const pw.BoxConstraints(
+                                      maxHeight: 62,
+                                      maxWidth: 100,
+                                    ),
+                                    child: pw.Image(
+                                      signatureImage,
+                                      fit: pw.BoxFit.contain,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ],
