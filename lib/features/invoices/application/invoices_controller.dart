@@ -116,19 +116,90 @@ class InvoicesController extends Notifier<InvoicesState> {
   }
 
   Future<CustomerInvoice?> create({
+    String? id,
     required List<InvoiceDraftLine> lines,
     String? customerId,
+    String? customerName,
+    String? customerAttention,
+    String? customerPhone,
+    String? customerEmail,
+    String? customerAddress,
+    String? customerTin,
+    String? customerVrn,
+    String currency = 'TZS',
+    double exchangeRate = 1.0,
+    String? baseCurrency,
+    String documentTitle = 'INVOICE',
+    String? referenceNumber,
+    String? paymentTerms,
+    DateTime? issueDate,
     DateTime? dueDate,
+    double discountAmount = 0,
+    double initialAmountPaid = 0,
+    List<CustomerInvoicePayment>? initialPayments,
+    String? paymentMethod,
+    String? paymentReference,
+    String? paymentInstructions,
     String? notes,
+    String? authorizedSignatoryName,
+    String? authorizedSignatoryTitle,
+    String? invoicePrefix,
   }) async {
     try {
       final invoice = await _repository.create(
+        id: id,
         lines: lines,
         customerId: customerId,
+        customerName: customerName,
+        customerAttention: customerAttention,
+        customerPhone: customerPhone,
+        customerEmail: customerEmail,
+        customerAddress: customerAddress,
+        customerTin: customerTin,
+        customerVrn: customerVrn,
+        currency: currency,
+        exchangeRate: exchangeRate,
+        baseCurrency: baseCurrency,
+        documentTitle: documentTitle,
+        referenceNumber: referenceNumber,
+        paymentTerms: paymentTerms,
+        issueDate: issueDate,
         dueDate: dueDate,
+        discountAmount: discountAmount,
+        initialAmountPaid: initialAmountPaid,
+        initialPayments: initialPayments,
+        paymentMethod: paymentMethod,
+        paymentReference: paymentReference,
+        paymentInstructions: paymentInstructions,
         notes: notes,
+        authorizedSignatoryName: authorizedSignatoryName,
+        authorizedSignatoryTitle: authorizedSignatoryTitle,
+        invoicePrefix: invoicePrefix,
       );
       await load();
+      return invoice;
+    } on AppException catch (error) {
+      state = InvoicesFailure(error.message);
+      return null;
+    }
+  }
+
+  Future<CustomerInvoice?> convertToTaxInvoice({
+    required String id,
+    double vatRate = 18.0,
+    String? customerVrn,
+    bool isTaxInclusive = false,
+    String? invoicePrefix,
+  }) async {
+    try {
+      final invoice = await _repository.convertToTaxInvoice(
+        id: id,
+        vatRate: vatRate,
+        customerVrn: customerVrn,
+        isTaxInclusive: isTaxInclusive,
+        invoicePrefix: invoicePrefix,
+      );
+      await load(silent: true);
       return invoice;
     } on AppException catch (error) {
       state = InvoicesFailure(error.message);

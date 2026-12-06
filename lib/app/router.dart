@@ -32,7 +32,9 @@ import '../features/finance/presentation/pages/transfer_money_page.dart';
 import '../features/products/presentation/pages/product_detail_page.dart';
 import '../features/products/presentation/pages/product_form_page.dart';
 import '../features/invoices/presentation/pages/create_invoice_page.dart';
+import '../features/invoices/presentation/pages/document_templates_page.dart';
 import '../features/invoices/presentation/pages/invoice_detail_page.dart';
+import '../features/invoices/presentation/pages/invoice_preview_screen.dart';
 import '../features/invoices/presentation/pages/invoices_page.dart';
 import '../features/invoices/presentation/pages/module_locked_page.dart';
 import '../features/profile/presentation/pages/profile_page.dart';
@@ -54,6 +56,7 @@ import '../features/sales/presentation/pages/receipt_preview_page.dart';
 import '../features/sales/presentation/pages/sale_detail_page.dart';
 import '../features/sales/presentation/pages/sale_success_page.dart';
 import '../features/sales/presentation/pages/sales_history_page.dart';
+import '../features/settings/presentation/pages/barcode_label_settings_page.dart';
 import '../features/settings/presentation/pages/receipt_settings_page.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
 import '../features/suppliers/presentation/pages/supplier_form_page.dart';
@@ -117,7 +120,9 @@ abstract final class Routes {
   static const users = '/users';
   static const roles = '/roles';
   static const settings = '/settings';
+  static const documentTemplates = '/settings/document-templates';
   static const receiptSettings = '/settings/receipt';
+  static const barcodeSettings = '/settings/barcode';
   static const security = '/settings/security';
   static const billing = '/billing';
   static const profile = '/profile';
@@ -127,6 +132,7 @@ abstract final class Routes {
   static String productDetail(String productId) => '/products/$productId';
   static String customerDetail(String customerId) => '/customers/$customerId';
   static String invoiceDetail(String invoiceId) => '/invoices/$invoiceId';
+  static String invoicePreview(String invoiceId) => '/invoices/$invoiceId/preview';
   static String customerEdit(String customerId) =>
       '/customers/$customerId/edit';
   static String supplierEdit(String supplierId) =>
@@ -436,6 +442,13 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             InvoiceDetailPage(invoiceId: state.pathParameters['id']!),
       ),
       GoRoute(
+        path: '/invoices/:id/preview',
+        redirect: (_, __) =>
+            _moduleRouteRedirect(ref, BillingFeatureKeys.invoicing),
+        builder: (_, state) =>
+            InvoicePreviewScreen(documentId: state.pathParameters['id']!),
+      ),
+      GoRoute(
         path: Routes.moduleLocked,
         builder: (_, __) => const ModuleLockedPage(),
       ),
@@ -616,8 +629,16 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const SettingsPage(),
       ),
       GoRoute(
+        path: Routes.documentTemplates,
+        builder: (_, __) => const DocumentTemplatesPage(),
+      ),
+      GoRoute(
         path: Routes.receiptSettings,
         builder: (_, __) => const ReceiptSettingsPage(),
+      ),
+      GoRoute(
+        path: Routes.barcodeSettings,
+        builder: (_, __) => const BarcodeLabelSettingsPage(),
       ),
       // Own-account security: second-factor enrolment and device list. Nested
       // under settings so it is reached the same way as password and profile

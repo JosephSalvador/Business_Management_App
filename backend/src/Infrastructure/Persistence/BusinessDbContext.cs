@@ -23,9 +23,25 @@ namespace BusinessOS.Infrastructure.Persistence;
 
 public sealed class BusinessDbContext : DbContext, IUnitOfWork
 {
+    private readonly ITenantContext? _tenantContext;
+
     public BusinessDbContext(DbContextOptions<BusinessDbContext> options) : base(options)
     {
     }
+
+    public BusinessDbContext(DbContextOptions<BusinessDbContext> options, ITenantContext? tenantContext)
+        : base(options)
+    {
+        _tenantContext = tenantContext;
+    }
+
+    /// <summary>
+    /// Tenant used by the global query filters on invoicing documents. <c>null</c> means no
+    /// tenant context was supplied (design-time, tools, unit tests) so the filter is inert.
+    /// A supplied context always filters, and an anonymous caller (<see cref="Guid.Empty"/>)
+    /// therefore matches no rows.
+    /// </summary>
+    private Guid? FilterTenantId => _tenantContext?.TenantId;
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Branch> Branches => Set<Branch>();
@@ -39,6 +55,7 @@ public sealed class BusinessDbContext : DbContext, IUnitOfWork
     public DbSet<EmailVerificationCode> EmailVerificationCodes => Set<EmailVerificationCode>();
     public DbSet<PasswordResetCode> PasswordResetCodes => Set<PasswordResetCode>();
     public DbSet<InvitationCode> InvitationCodes => Set<InvitationCode>();
+    public DbSet<PlatformOperator> PlatformOperators => Set<PlatformOperator>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
     public DbSet<Brand> Brands => Set<Brand>();
@@ -93,6 +110,10 @@ public sealed class BusinessDbContext : DbContext, IUnitOfWork
     public DbSet<PaymentInstruction> PaymentInstructions => Set<PaymentInstruction>();
     public DbSet<CustomerInvoice> CustomerInvoices => Set<CustomerInvoice>();
     public DbSet<CustomerInvoiceLine> CustomerInvoiceLines => Set<CustomerInvoiceLine>();
+    public DbSet<DeliveryNote> DeliveryNotes => Set<DeliveryNote>();
+    public DbSet<DeliveryNoteItem> DeliveryNoteItems => Set<DeliveryNoteItem>();
+    public DbSet<DocumentTemplate> DocumentTemplates => Set<DocumentTemplate>();
+    public DbSet<TenantDocumentConfiguration> TenantDocumentConfigurations => Set<TenantDocumentConfiguration>();
     public DbSet<AppNotification> Notifications => Set<AppNotification>();
     public DbSet<UserDevice> UserDevices => Set<UserDevice>();
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
@@ -109,7 +130,19 @@ public sealed class BusinessDbContext : DbContext, IUnitOfWork
             entity.Property(t => t.Address).HasColumnType("text");
             entity.Property(t => t.Currency).IsRequired().HasMaxLength(3);
             entity.Property(t => t.TaxId).HasMaxLength(64);
+            entity.Property(t => t.LogoBase64).HasColumnType("text");
+            entity.Property(t => t.BankName).HasMaxLength(150);
+            entity.Property(t => t.BankAccountName).HasMaxLength(200);
+            entity.Property(t => t.BankAccountNumber).HasMaxLength(100);
+            entity.Property(t => t.BankBranchOrSwift).HasMaxLength(150);
+            entity.Property(t => t.MobileMoneyDetails).HasMaxLength(300);
+            entity.Property(t => t.PaymentAccountsJson).HasColumnType("text");
+            entity.Property(t => t.InvoiceTerms).HasColumnType("text");
+            entity.Property(t => t.AuthorizedSignatoryName).HasMaxLength(150);
+            entity.Property(t => t.AuthorizedSignatoryTitle).HasMaxLength(150);
             entity.Property(t => t.DatabaseSchema).HasMaxLength(64);
+            entity.Property(t => t.Tags).HasColumnType("text");
+            entity.Property(t => t.TrainingPaid).HasDefaultValue(false);
             entity.HasIndex(t => t.Name).IsUnique();
         });
 
@@ -252,6 +285,17 @@ public sealed class BusinessDbContext : DbContext, IUnitOfWork
             entity.Property(c => c.CodeHash).IsRequired().HasMaxLength(128);
             entity.HasIndex(c => c.CodeHash).IsUnique();
             entity.HasIndex(c => c.TenantId);
+        });
+
+        modelBuilder.Entity<PlatformOperator>(entity =>
+        {
+            entity.ToTable(Tables.Identity.PlatformOperators, Schemas.Identity);
+            entity.HasKey(o => o.Id);
+            entity.HasIndex(o => o.UserId).IsUnique();
+            entity.Property(o => o.Role).IsRequired();
+            entity.Property(o => o.IsActive).IsRequired();
+            entity.Property(o => o.AssignedAtUtc).IsRequired();
+            entity.HasOne<User>().WithMany().HasForeignKey(o => o.UserId);
         });
 
         modelBuilder.Entity<AuditLog>(entity =>
@@ -1095,36 +1139,152 @@ public sealed class BusinessDbContext : DbContext, IUnitOfWork
                 entity.ToTable(Tables.Invoicing.CustomerInvoices, Schemas.Invoicing);
                 entity.HasKey(i => i.Id);
                 entity.Property(i => i.Number).IsRequired().HasMaxLength(50);
+                entity.Property(i => i.DocumentTitle).IsRequired().HasMaxLength(50);
+                entity.Property(i => i.ReferenceNumber).HasMaxLength(100);
+                entity.Property(i => i.PaymentTerms).HasMaxLength(100);
                 entity.Property(i => i.CustomerName).HasMaxLength(200);
+                entity.Property(i => i.CustomerAttention).HasMaxLength(200);
+                entity.Property(i => i.CustomerPhone).HasMaxLength(50);
+                entity.Property(i => i.CustomerEmail).HasMaxLength(320);
+                entity.Property(i => i.CustomerAddress).HasColumnType("text");
+                entity.Property(i => i.CustomerTin).HasMaxLength(64);
                 entity.Property(i => i.Currency).IsRequired().HasMaxLength(3);
+                entity.Property(i => i.ExchangeRate)
+                    .IsRequired()
+                    .HasColumnType("decimal(18,6)")
+                    .HasDefaultValue(1m);
+                entity.Property(i => i.BaseCurrency)
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .HasDefaultValue("TZS");
+                entity.Property(i => i.BaseTotalAmount)
+                    .IsRequired()
+                    .HasColumnType("decimal(18,2)")
+                    .HasDefaultValue(0m);
                 entity.Property(i => i.Status).IsRequired();
                 entity.Property(i => i.Subtotal).IsRequired().HasColumnType("decimal(18,2)");
+                entity.Property(i => i.DiscountAmount).IsRequired().HasColumnType("decimal(18,2)");
                 entity.Property(i => i.TaxAmount).IsRequired().HasColumnType("decimal(18,2)");
                 entity.Property(i => i.TotalAmount).IsRequired().HasColumnType("decimal(18,2)");
                 entity.Property(i => i.AmountPaid).IsRequired().HasColumnType("decimal(18,2)");
                 entity.Property(i => i.PaymentMethod).HasMaxLength(50);
                 entity.Property(i => i.PaymentReference).HasMaxLength(100);
+                entity.Property(i => i.PaymentsJson).HasColumnType("text");
+                entity.Property(i => i.PaymentInstructions).HasColumnType("text");
                 entity.Property(i => i.Notes).HasColumnType("text");
+                entity.Property(i => i.AuthorizedSignatoryName).HasMaxLength(150);
+                entity.Property(i => i.AuthorizedSignatoryTitle).HasMaxLength(150);
+                entity.Property(i => i.VerificationToken).IsRequired().HasMaxLength(32);
                 entity.HasIndex(i => i.TenantId);
                 entity.HasIndex(i => new { i.TenantId, i.Status });
                 entity.HasIndex(i => new { i.TenantId, i.Number }).IsUnique();
+                entity.HasIndex(i => new { i.TenantId, i.CreatedAt });
+                entity.HasIndex(i => i.VerificationToken).IsUnique();
                 entity.HasMany(i => i.Lines)
                     .WithOne()
                     .HasForeignKey(l => l.CustomerInvoiceId)
                     .OnDelete(DeleteBehavior.Cascade);
+                entity.HasQueryFilter(i => FilterTenantId == null || i.TenantId == FilterTenantId);
             });
 
             modelBuilder.Entity<CustomerInvoiceLine>(entity =>
             {
                 entity.ToTable(Tables.Invoicing.CustomerInvoiceLines, Schemas.Invoicing);
                 entity.HasKey(l => l.Id);
+                entity.Property(l => l.TenantId).IsRequired();
                 entity.Property(l => l.Description).IsRequired().HasMaxLength(500);
+                entity.Property(l => l.UnitOfMeasure).IsRequired().HasMaxLength(50);
                 entity.Property(l => l.Quantity).IsRequired().HasColumnType("decimal(18,4)");
                 entity.Property(l => l.UnitPrice).IsRequired().HasColumnType("decimal(18,2)");
+                entity.Property(l => l.DiscountAmount).IsRequired().HasColumnType("decimal(18,2)");
                 entity.Property(l => l.TaxRatePercent).IsRequired().HasColumnType("decimal(9,4)");
                 entity.Property(l => l.LineTotal).IsRequired().HasColumnType("decimal(18,2)");
                 entity.Property(l => l.TaxAmount).IsRequired().HasColumnType("decimal(18,2)");
                 entity.HasIndex(l => l.CustomerInvoiceId);
+                entity.HasIndex(l => new { l.TenantId, l.CreatedAt });
+                entity.HasQueryFilter(l => FilterTenantId == null || l.TenantId == FilterTenantId);
+            });
+
+            modelBuilder.Entity<DeliveryNote>(entity =>
+            {
+                entity.ToTable(Tables.Invoicing.DeliveryNotes, Schemas.Invoicing);
+                entity.HasKey(d => d.Id);
+                entity.Property(d => d.TenantId).IsRequired();
+                entity.Property(d => d.Number).IsRequired().HasMaxLength(50);
+                entity.Property(d => d.InvoiceNumber).HasMaxLength(50);
+                entity.Property(d => d.CustomerName).HasMaxLength(200);
+                entity.Property(d => d.CustomerAttention).HasMaxLength(200);
+                entity.Property(d => d.CustomerPhone).HasMaxLength(50);
+                entity.Property(d => d.DeliveryAddress).HasColumnType("text");
+                entity.Property(d => d.Status).IsRequired();
+                entity.Property(d => d.VehicleNumber).HasMaxLength(50);
+                entity.Property(d => d.DriverName).HasMaxLength(150);
+                entity.Property(d => d.DriverPhone).HasMaxLength(50);
+                entity.Property(d => d.ReceivedByName).HasMaxLength(150);
+                entity.Property(d => d.Notes).HasColumnType("text");
+                entity.HasIndex(d => new { d.TenantId, d.Number }).IsUnique();
+                entity.HasIndex(d => new { d.TenantId, d.CreatedAt });
+                entity.HasIndex(d => new { d.TenantId, d.Status });
+                entity.HasIndex(d => new { d.TenantId, d.InvoiceId });
+                entity.HasMany(d => d.Items)
+                    .WithOne()
+                    .HasForeignKey(i => i.DeliveryNoteId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasQueryFilter(d => FilterTenantId == null || d.TenantId == FilterTenantId);
+            });
+
+            modelBuilder.Entity<DeliveryNoteItem>(entity =>
+            {
+                entity.ToTable(Tables.Invoicing.DeliveryNoteItems, Schemas.Invoicing);
+                entity.HasKey(i => i.Id);
+                entity.Property(i => i.TenantId).IsRequired();
+                entity.Property(i => i.Description).IsRequired().HasMaxLength(500);
+                entity.Property(i => i.UnitOfMeasure).IsRequired().HasMaxLength(50);
+                entity.Property(i => i.QuantityOrdered).IsRequired().HasColumnType("decimal(18,4)");
+                entity.Property(i => i.QuantityDelivered).IsRequired().HasColumnType("decimal(18,4)");
+                entity.Property(i => i.LineIndex).IsRequired();
+                entity.HasIndex(i => i.DeliveryNoteId);
+                entity.HasIndex(i => new { i.TenantId, i.CreatedAt });
+                entity.HasQueryFilter(i => FilterTenantId == null || i.TenantId == FilterTenantId);
+            });
+
+            modelBuilder.Entity<DocumentTemplate>(entity =>
+            {
+                entity.ToTable(Tables.Invoicing.DocumentTemplates, Schemas.Invoicing);
+                entity.HasKey(t => t.Id);
+                entity.Property(t => t.Name).IsRequired().HasMaxLength(100);
+                entity.Property(t => t.Description).HasMaxLength(500);
+                entity.Property(t => t.DocumentType).IsRequired();
+                entity.Property(t => t.LiquidLayout).IsRequired().HasColumnType("text");
+                entity.Property(t => t.ThumbnailBase64).HasColumnType("text");
+                entity.Property(t => t.EngineVersion).IsRequired().HasMaxLength(50);
+                entity.Property(t => t.IsActive).IsRequired();
+                entity.Property(t => t.IsDefault).IsRequired();
+                entity.Property(t => t.DisplayOrder).IsRequired();
+                entity.HasIndex(t => new { t.DocumentType, t.IsActive, t.DisplayOrder });
+                // Note: DocumentTemplate is a system-level global marketplace asset and has NO query filter.
+            });
+
+            modelBuilder.Entity<TenantDocumentConfiguration>(entity =>
+            {
+                entity.ToTable(Tables.Invoicing.TenantDocumentConfigurations, Schemas.Invoicing);
+                entity.HasKey(c => c.Id);
+                entity.Property(c => c.TenantId).IsRequired();
+                entity.Property(c => c.DocumentType).IsRequired();
+                entity.Property(c => c.ActiveTemplateId).IsRequired();
+                entity.Property(c => c.CustomLiquidOverride).HasColumnType("text");
+                entity.Property(c => c.ThemePrimaryHex).HasMaxLength(20);
+                entity.Property(c => c.ThemeSecondaryHex).HasMaxLength(20);
+                entity.Property(c => c.LogoUrl).HasMaxLength(500);
+                entity.Property(c => c.ShowLogo).IsRequired();
+                entity.Property(c => c.FooterNotes).HasColumnType("text");
+                entity.HasIndex(c => new { c.TenantId, c.DocumentType }).IsUnique();
+                entity.HasIndex(c => c.ActiveTemplateId);
+                entity.HasOne<DocumentTemplate>()
+                    .WithMany()
+                    .HasForeignKey(c => c.ActiveTemplateId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasQueryFilter(c => FilterTenantId == null || c.TenantId == FilterTenantId);
             });
 
         modelBuilder.Entity<AppNotification>(entity =>

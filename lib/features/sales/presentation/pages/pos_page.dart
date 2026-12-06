@@ -26,6 +26,9 @@ import 'sync_status_sheet.dart';
 import 'payment_sheet.dart';
 import 'parked_carts_sheet.dart';
 import 'shift_close_sheet.dart';
+import '../../../../core/barcode/hardware_scanner_listener.dart';
+import '../../../../core/barcode/mobile_barcode_scanner_modal.dart';
+import '../../../../core/storage/cached_catalog_dao.dart' show LocalProductCodes;
 
 /// POS page: search products, add to cart, pay.
 /// Works online and offline — offline sales sync when internet returns.
@@ -73,6 +76,61 @@ class _PosPageState extends ConsumerState<PosPage> {
     _debounce = Timer(const Duration(milliseconds: 300), () {
       ref.read(posCatalogControllerProvider.notifier).load(search: value);
     });
+  }
+
+  Future<void> _handleHardwareBarcodeScan(String barcode) async {
+    final clean = barcode.trim();
+    if (clean.isEmpty) return;
+
+    final tenantId = ref.read(sessionContextProvider).$1;
+    if (tenantId == null || tenantId.isEmpty) return;
+
+    final dao = ref.read(localSalesServiceProvider).catalog;
+    final product = await dao.byBarcodeOrSku(tenantId, clean);
+
+    if (product == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.loc.barcodeNotFound(clean)),
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    HapticFeedback.mediumImpact();
+    final posProduct = PosProduct(
+      productId: product.productId,
+      name: product.name,
+      sku: product.sku,
+      price: product.retailPrice,
+      projectedQuantity:
+          await dao.projectedQuantity(tenantId, product.productId),
+      isService: product.productType == LocalProductCodes.typeService,
+    );
+
+    _addToCart(posProduct);
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.loc.barcodeItemAdded(product.name)),
+          duration: const Duration(milliseconds: 1200),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _startCameraScanner() async {
+    await showMobileBarcodeScanner(
+      context,
+      continuous: true,
+      onContinuousScan: _handleHardwareBarcodeScan,
+    );
   }
 
   @override
@@ -153,34 +211,39 @@ class _PosPageState extends ConsumerState<PosPage> {
             ),
           ],
         ),
-        body: WaveBackground(
-          child: Responsive.isDesktop(context) || Responsive.isTablet(context)
-              ? _DesktopLayout(
-                  catalog: catalog,
-                  cart: cart,
-                  searchController: _searchController,
-                  onSearchChanged: _onSearchChanged,
-                  onQuickSale: _startQuickSale,
-                  onAddToCart: _addToCart,
-                  onQuickQuantity: _quickQuantity,
-                  loc: loc,
-                  customerId: _selectedCustomerId,
-                  customerName: _selectedCustomerName,
-                  quickSalePanel:
-                      _quickSaleActive ? _buildQuickSalePanel() : null,
-                )
-              : _MobileLayout(
-                  catalog: catalog,
-                  cart: cart,
-                  searchController: _searchController,
-                  onSearchChanged: _onSearchChanged,
-                  onQuickSale: _startQuickSale,
-                  onAddToCart: _addToCart,
-                  onQuickQuantity: _quickQuantity,
-                  loc: loc,
-                  quickSalePanel:
-                      _quickSaleActive ? _buildQuickSalePanel() : null,
-                ),
+        body: HardwareScannerListener(
+          onBarcodeScanned: _handleHardwareBarcodeScan,
+          child: WaveBackground(
+            child: Responsive.isDesktop(context) || Responsive.isTablet(context)
+                ? _DesktopLayout(
+                    catalog: catalog,
+                    cart: cart,
+                    searchController: _searchController,
+                    onSearchChanged: _onSearchChanged,
+                    onScanBarcode: _startCameraScanner,
+                    onQuickSale: _startQuickSale,
+                    onAddToCart: _addToCart,
+                    onQuickQuantity: _quickQuantity,
+                    loc: loc,
+                    customerId: _selectedCustomerId,
+                    customerName: _selectedCustomerName,
+                    quickSalePanel:
+                        _quickSaleActive ? _buildQuickSalePanel() : null,
+                  )
+                : _MobileLayout(
+                    catalog: catalog,
+                    cart: cart,
+                    searchController: _searchController,
+                    onSearchChanged: _onSearchChanged,
+                    onScanBarcode: _startCameraScanner,
+                    onQuickSale: _startQuickSale,
+                    onAddToCart: _addToCart,
+                    onQuickQuantity: _quickQuantity,
+                    loc: loc,
+                    quickSalePanel:
+                        _quickSaleActive ? _buildQuickSalePanel() : null,
+                  ),
+          ),
         ),
         bottomNavigationBar:
             (Responsive.isDesktop(context) || Responsive.isTablet(context))
@@ -196,8 +259,96 @@ class _PosPageState extends ConsumerState<PosPage> {
     );
   }
 
+  Future<void> _promptOpenPrice(PosProduct product, {double quantity = 1}) async {
+    final loc = context.loc;
+    final controller = TextEditingController();
+    final enteredPrice = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(loc.posEnterPriceTitle(product.name)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+          ],
+          decoration: const InputDecoration(
+            hintText: '0',
+            prefixText: 'TSh ',
+          ),
+          onSubmitted: (text) {
+            final val = double.tryParse(text.trim().replaceAll(',', '.'));
+            if (val != null && val > 0) {
+              Navigator.of(dialogContext).pop(val);
+            }
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(loc.commonCancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              final val =
+                  double.tryParse(controller.text.trim().replaceAll(',', '.'));
+              if (val != null && val > 0) {
+                Navigator.of(dialogContext).pop(val);
+              }
+            },
+            child: Text(loc.posEnterPriceSubmit),
+          ),
+        ],
+      ),
+    );
+
+    if (enteredPrice != null && enteredPrice > 0) {
+      if (product.outOfStock) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('${product.name}: ${loc.posOutOfStock}'),
+              backgroundColor: AppColors.warning,
+              duration: const Duration(seconds: 1),
+            ),
+          );
+        }
+      }
+      ref.read(cartControllerProvider.notifier).add(
+            product.productId,
+            product.name,
+            enteredPrice,
+            unitPriceOverride: enteredPrice,
+            quantity: quantity,
+          );
+
+      // Persist the price to local catalog SQLite cache so next taps have the price automatically
+      final tenantId = ref.read(sessionContextProvider).$1;
+      if (tenantId != null) {
+        ref
+            .read(localSalesServiceProvider)
+            .catalog
+            .updateRetailPrice(
+              tenantId: tenantId,
+              productId: product.productId,
+              retailPrice: enteredPrice,
+            )
+            .then((_) {
+          try {
+            ref.read(posCatalogControllerProvider.notifier).load();
+          } catch (_) {}
+        }).ignore();
+      }
+    }
+  }
+
   void _addToCart(PosProduct product) {
     HapticFeedback.selectionClick();
+    if (product.price <= 0) {
+      _promptOpenPrice(product);
+      return;
+    }
     if (product.outOfStock) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -413,12 +564,16 @@ class _PosPageState extends ConsumerState<PosPage> {
       ),
     );
     if (quantity != null && quantity > 0) {
-      ref
-          .read(cartControllerProvider.notifier)
-          .add(product.productId, product.name, product.price);
-      ref
-          .read(cartControllerProvider.notifier)
-          .setQuantity(product.productId, quantity);
+      if (product.price <= 0) {
+        _promptOpenPrice(product, quantity: quantity);
+        return;
+      }
+      ref.read(cartControllerProvider.notifier).add(
+            product.productId,
+            product.name,
+            product.price,
+            quantity: quantity,
+          );
     }
   }
 
@@ -444,33 +599,49 @@ Widget _buildSearchBar({
   required TextEditingController controller,
   required ValueChanged<String> onChanged,
   required AppLocalizations loc,
+  VoidCallback? onScanBarcode,
 }) {
   return Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-    child: TextField(
-      controller: controller,
-      decoration: InputDecoration(
-        hintText: loc.posSearchProducts,
-        prefixIcon: Icon(Icons.search,
-            size: 20, color: AppColors.resolveTextTertiary(context)),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.outline),
+    child: Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: controller,
+            decoration: InputDecoration(
+              hintText: loc.posSearchProducts,
+              prefixIcon: Icon(Icons.search,
+                  size: 20, color: AppColors.resolveTextTertiary(context)),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.outline),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.outline),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide:
+                    const BorderSide(color: AppColors.primary, width: 1.5),
+              ),
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            ),
+            textInputAction: TextInputAction.search,
+            onChanged: onChanged,
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.outline),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
-        ),
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      ),
-      textInputAction: TextInputAction.search,
-      onChanged: onChanged,
+        if (onScanBarcode != null) ...[
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            icon: const Icon(Icons.qr_code_scanner, size: 22),
+            tooltip: loc.barcodeScanProduct,
+            onPressed: onScanBarcode,
+          ),
+        ],
+      ],
     ),
   );
 }
@@ -534,6 +705,7 @@ class _MobileLayout extends StatelessWidget {
     required this.cart,
     required this.searchController,
     required this.onSearchChanged,
+    this.onScanBarcode,
     required this.onQuickSale,
     required this.onAddToCart,
     required this.onQuickQuantity,
@@ -545,6 +717,7 @@ class _MobileLayout extends StatelessWidget {
   final CartState cart;
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
+  final VoidCallback? onScanBarcode;
   final VoidCallback onQuickSale;
   final void Function(PosProduct) onAddToCart;
   final void Function(PosProduct) onQuickQuantity;
@@ -561,10 +734,12 @@ class _MobileLayout extends StatelessWidget {
     return Column(
       children: [
         _buildSearchBar(
-            context: context,
-            controller: searchController,
-            onChanged: onSearchChanged,
-            loc: loc),
+          context: context,
+          controller: searchController,
+          onChanged: onSearchChanged,
+          onScanBarcode: onScanBarcode,
+          loc: loc,
+        ),
         _buildQuickSaleButton(onPressed: onQuickSale, loc: loc),
         Expanded(
           child: _buildProductArea(
@@ -587,6 +762,7 @@ class _DesktopLayout extends StatelessWidget {
     required this.cart,
     required this.searchController,
     required this.onSearchChanged,
+    this.onScanBarcode,
     required this.onQuickSale,
     required this.onAddToCart,
     required this.onQuickQuantity,
@@ -600,6 +776,7 @@ class _DesktopLayout extends StatelessWidget {
   final CartState cart;
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
+  final VoidCallback? onScanBarcode;
   final VoidCallback onQuickSale;
   final void Function(PosProduct) onAddToCart;
   final void Function(PosProduct) onQuickQuantity;
@@ -621,10 +798,12 @@ class _DesktopLayout extends StatelessWidget {
               Column(
                 children: [
                   _buildSearchBar(
-                      context: context,
-                      controller: searchController,
-                      onChanged: onSearchChanged,
-                      loc: loc),
+                    context: context,
+                    controller: searchController,
+                    onChanged: onSearchChanged,
+                    onScanBarcode: onScanBarcode,
+                    loc: loc,
+                  ),
                   _buildQuickSaleButton(onPressed: onQuickSale, loc: loc),
                   Expanded(
                     child: _buildProductArea(
@@ -665,16 +844,49 @@ class _DesktopCartSidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final loc = context.loc;
+    final parkedCarts = ref.watch(parkedCartsProvider);
     return Column(
       children: [
         // Cart header
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
               Text(loc.posCart,
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w700)),
+              if (parkedCarts.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () => showParkedCartsSheet(context),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.pause_circle_outline,
+                            size: 14,
+                            color: Theme.of(context).colorScheme.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${parkedCarts.length} pembeni',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const Spacer(),
               Text('${cart.itemCount} ${loc.posItemsInCart}',
                   style: TextStyle(
@@ -723,21 +935,46 @@ class _DesktopCartSidebar extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: cart.isEmpty
-                      ? null
-                      : () => showPaymentSheet(
-                            context,
-                            ref,
-                            customerId: customerId,
-                            customerName: customerName,
-                          ),
-                  icon: const Icon(Icons.shopping_cart_checkout, size: 18),
-                  label: Text(loc.posPay, style: const TextStyle(fontSize: 15)),
-                ),
+              Row(
+                children: [
+                  IconButton.outlined(
+                    icon: const Icon(Icons.pause_circle_outline, size: 20),
+                    tooltip: 'Weka Oda Pembeni',
+                    onPressed: cart.isEmpty
+                        ? null
+                        : () async {
+                            await ref.read(parkedCartsProvider.notifier).park(
+                                  cart.lines,
+                                  customerName: customerName,
+                                  customerId: customerId,
+                                );
+                            ref.read(cartControllerProvider.notifier).clear();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Oda imewekwa pembeni!'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            }
+                          },
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: cart.isEmpty
+                          ? null
+                          : () => showPaymentSheet(
+                                context,
+                                ref,
+                                customerId: customerId,
+                                customerName: customerName,
+                              ),
+                      icon: const Icon(Icons.shopping_cart_checkout, size: 18),
+                      label: Text(loc.posPay, style: const TextStyle(fontSize: 15)),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -907,18 +1144,47 @@ class _ProductCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      price == null || price == 0
-                          ? 'Hakuna bei'
-                          : formatMoney(price!),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: price == null || price == 0
-                            ? AppColors.error
-                            : AppColors.primary,
-                      ),
-                    ),
+                    child: (price == null || price == 0)
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.edit_note,
+                                  size: 13,
+                                  color: AppColors.primary,
+                                ),
+                                const SizedBox(width: 3),
+                                Flexible(
+                                  child: Text(
+                                    context.loc.posOpenPriceBadge,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primary,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : Text(
+                            formatMoney(price!),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
                   ),
                   if (outOfStock)
                     const Icon(

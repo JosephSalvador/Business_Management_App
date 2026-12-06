@@ -27,6 +27,7 @@ on:
   push:
     branches:
       - main
+      - feature/invoice-delivery
     paths:
       - 'lib/**'
       - 'assets/**'
@@ -108,7 +109,7 @@ jobs:
 
       - name: Generate target .env, install dependencies & localizations
         run: |
-          printf "APP_ENV=%s\nAPI_BASE_URL=%s\nAPI_FALLBACK_URL=%s\n" "${{ steps.cf_env.outputs.app_env }}" "${{ steps.cf_env.outputs.api_url }}" "${{ steps.cf_env.outputs.fallback_url }}" > .env
+          printf "APP_ENV=%s\nAPI_BASE_URL=%s\nAPI_FALLBACK_URL=%s\nPUBLIC_VERIFICATION_URL=%s\n" "${{ steps.cf_env.outputs.app_env }}" "${{ steps.cf_env.outputs.api_url }}" "${{ steps.cf_env.outputs.fallback_url }}" "https://verify.joberthix.xyz/v" > .env
           flutter pub get
           flutter gen-l10n
 
@@ -142,6 +143,7 @@ jobs:
           sed -i '/org.gradle.java.home/d' android/gradle.properties
           sed -i 's/-Xmx8G/-Xmx4G/' android/gradle.properties
           flutter build apk --release --target-platform android-arm64 \
+            --android-skip-build-dependency-validation \
             --build-number=${{ github.run_number }} \
             --build-name=1.0.${{ github.run_number }} \
             --dart-define=APP_ENV=${{ steps.cf_env.outputs.app_env }} \
@@ -180,6 +182,10 @@ jobs:
               -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
               -H "Content-Type: application/json" \
               -d '{"name": "staging.joberthix.xyz"}' 2>&1 || true
+            curl -s -X POST "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/jolinx-app/domains" \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d '{"name": "app.joberthix.xyz"}' 2>&1 || true
           else
             echo "CLOUDFLARE_API_TOKEN secret not configured yet. Skipping Cloudflare Pages deployment."
           fi

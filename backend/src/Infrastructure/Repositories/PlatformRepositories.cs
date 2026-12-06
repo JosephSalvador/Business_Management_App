@@ -1803,6 +1803,7 @@ public sealed class NumberSequenceRepository : INumberSequenceRepository
             {
                 "Sale" => null,
                 "CustomerInvoice" => "CINV",
+                "DeliveryNote" => "DN",
                 _ => scope[..Math.Min(3, scope.Length)],
             };
 
@@ -2795,6 +2796,26 @@ public sealed class CustomerInvoiceRepository : ICustomerInvoiceRepository
             .FirstOrDefaultAsync(
                 i => i.TenantId == tenantId && i.Number == number, cancellationToken);
 
+    public Task<CustomerInvoice?> GetByVerificationTokenAsync(
+        string token, CancellationToken cancellationToken = default)
+    {
+        var cleanToken = (token ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(cleanToken))
+        {
+            return Task.FromResult<CustomerInvoice?>(null);
+        }
+
+        var isGuid = Guid.TryParse(cleanToken, out var parsedGuid);
+
+        return _db.CustomerInvoices
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Include(i => i.Lines)
+            .FirstOrDefaultAsync(
+                i => i.VerificationToken == cleanToken || (isGuid && i.Id == parsedGuid),
+                cancellationToken);
+    }
+
     public async Task<IReadOnlyList<CustomerInvoice>> ListAsync(
         Guid tenantId, int page, int pageSize, CustomerInvoiceListFilter filter,
         CancellationToken cancellationToken = default)
@@ -2818,7 +2839,8 @@ public sealed class CustomerInvoiceRepository : ICustomerInvoiceRepository
             var search = filter.Search.Trim();
             query = query.Where(i =>
                 EF.Functions.ILike(i.Number, $"%{search}%") ||
-                EF.Functions.ILike(i.CustomerName!, $"%{search}%"));
+                EF.Functions.ILike(i.CustomerName!, $"%{search}%") ||
+                EF.Functions.ILike(i.ReferenceNumber!, $"%{search}%"));
         }
 
         return await query
@@ -2849,7 +2871,8 @@ public sealed class CustomerInvoiceRepository : ICustomerInvoiceRepository
             var search = filter.Search.Trim();
             query = query.Where(i =>
                 EF.Functions.ILike(i.Number, $"%{search}%") ||
-                EF.Functions.ILike(i.CustomerName!, $"%{search}%"));
+                EF.Functions.ILike(i.CustomerName!, $"%{search}%") ||
+                EF.Functions.ILike(i.ReferenceNumber!, $"%{search}%"));
         }
 
         return await query.CountAsync(cancellationToken);
@@ -2858,6 +2881,182 @@ public sealed class CustomerInvoiceRepository : ICustomerInvoiceRepository
     public Task<string> AllocateNumberAsync(
         Guid tenantId, DateTime date, CancellationToken cancellationToken = default)
         => _numberSequences.AllocateAsync(tenantId, "CustomerInvoice", date, cancellationToken);
+}
+
+public sealed class DeliveryNoteRepository : IDeliveryNoteRepository
+{
+    private readonly BusinessDbContext _db;
+    private readonly INumberSequenceRepository _numberSequences;
+
+    public DeliveryNoteRepository(BusinessDbContext db, INumberSequenceRepository numberSequences)
+    {
+        _db = db;
+        _numberSequences = numberSequences;
+    }
+
+    public Task AddAsync(DeliveryNote deliveryNote, CancellationToken cancellationToken = default)
+        => _db.DeliveryNotes.AddAsync(deliveryNote, cancellationToken).AsTask();
+
+    public Task UpdateAsync(DeliveryNote deliveryNote, CancellationToken cancellationToken = default)
+    {
+        _db.DeliveryNotes.Update(deliveryNote);
+        return Task.CompletedTask;
+    }
+
+    public Task<DeliveryNote?> GetByIdAsync(
+        Guid tenantId, Guid id, CancellationToken cancellationToken = default)
+        => _db.DeliveryNotes
+            .Include(d => d.Items)
+            .FirstOrDefaultAsync(d => d.TenantId == tenantId && d.Id == id, cancellationToken);
+
+    public Task<DeliveryNote?> GetByNumberAsync(
+        Guid tenantId, string number, CancellationToken cancellationToken = default)
+        => _db.DeliveryNotes
+            .Include(d => d.Items)
+            .FirstOrDefaultAsync(
+                d => d.TenantId == tenantId && d.Number == number, cancellationToken);
+
+    public async Task<IReadOnlyList<DeliveryNote>> ListAsync(
+        Guid tenantId, int page, int pageSize, DeliveryNoteListFilter filter,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _db.DeliveryNotes
+            .AsNoTracking()
+            .Where(d => d.TenantId == tenantId);
+
+        if (filter.Status is { } status)
+        {
+            query = query.Where(d => d.Status == status);
+        }
+
+        if (filter.InvoiceId is { } invoiceId)
+        {
+            query = query.Where(d => d.InvoiceId == invoiceId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var search = filter.Search.Trim();
+            query = query.Where(d =>
+                EF.Functions.ILike(d.Number, $"%{search}%") ||
+                EF.Functions.ILike(d.CustomerName!, $"%{search}%") ||
+                (d.InvoiceNumber != null && EF.Functions.ILike(d.InvoiceNumber, $"%{search}%")) ||
+                (d.VehicleNumber != null && EF.Functions.ILike(d.VehicleNumber, $"%{search}%")) ||
+                (d.DriverName != null && EF.Functions.ILike(d.DriverName, $"%{search}%")));
+        }
+
+        return await query
+            .OrderByDescending(d => d.CreatedAt)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<int> CountAsync(
+        Guid tenantId, DeliveryNoteListFilter filter, CancellationToken cancellationToken = default)
+    {
+        var query = _db.DeliveryNotes.Where(d => d.TenantId == tenantId);
+
+        if (filter.Status is { } status)
+        {
+            query = query.Where(d => d.Status == status);
+        }
+
+        if (filter.InvoiceId is { } invoiceId)
+        {
+            query = query.Where(d => d.InvoiceId == invoiceId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var search = filter.Search.Trim();
+            query = query.Where(d =>
+                EF.Functions.ILike(d.Number, $"%{search}%") ||
+                EF.Functions.ILike(d.CustomerName!, $"%{search}%") ||
+                (d.InvoiceNumber != null && EF.Functions.ILike(d.InvoiceNumber, $"%{search}%")) ||
+                (d.VehicleNumber != null && EF.Functions.ILike(d.VehicleNumber, $"%{search}%")) ||
+                (d.DriverName != null && EF.Functions.ILike(d.DriverName, $"%{search}%")));
+        }
+
+        return await query.CountAsync(cancellationToken);
+    }
+
+    public Task<string> AllocateNumberAsync(
+        Guid tenantId, DateTime date, CancellationToken cancellationToken = default)
+        => _numberSequences.AllocateAsync(tenantId, "DeliveryNote", date, cancellationToken);
+}
+
+public sealed class DocumentTemplateRepository : IDocumentTemplateRepository
+{
+    private readonly BusinessDbContext _db;
+
+    public DocumentTemplateRepository(BusinessDbContext db) => _db = db;
+
+    public Task<DocumentTemplate?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        => _db.DocumentTemplates.FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+    public Task<DocumentTemplate?> GetDefaultAsync(DocumentType type, CancellationToken cancellationToken = default)
+        => _db.DocumentTemplates
+            .Where(t => t.DocumentType == type && t.IsActive && t.IsDefault)
+            .OrderBy(t => t.DisplayOrder)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<DocumentTemplate>> ListActiveAsync(
+        DocumentType? type = null, CancellationToken cancellationToken = default)
+    {
+        var query = _db.DocumentTemplates
+            .AsNoTracking()
+            .Where(t => t.IsActive);
+
+        if (type.HasValue)
+        {
+            query = query.Where(t => t.DocumentType == type.Value);
+        }
+
+        return await query
+            .OrderBy(t => t.DisplayOrder)
+            .ThenBy(t => t.Name)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task AddAsync(DocumentTemplate template, CancellationToken cancellationToken = default)
+        => _db.DocumentTemplates.AddAsync(template, cancellationToken).AsTask();
+
+    public Task UpdateAsync(DocumentTemplate template, CancellationToken cancellationToken = default)
+    {
+        _db.DocumentTemplates.Update(template);
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class TenantDocumentConfigurationRepository : ITenantDocumentConfigurationRepository
+{
+    private readonly BusinessDbContext _db;
+
+    public TenantDocumentConfigurationRepository(BusinessDbContext db) => _db = db;
+
+    public Task<TenantDocumentConfiguration?> GetAsync(
+        Guid tenantId, DocumentType type, CancellationToken cancellationToken = default)
+        => _db.TenantDocumentConfigurations
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.DocumentType == type, cancellationToken);
+
+    public async Task<IReadOnlyList<TenantDocumentConfiguration>> ListAsync(
+        Guid tenantId, CancellationToken cancellationToken = default)
+        => await _db.TenantDocumentConfigurations
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.TenantId == tenantId)
+            .ToListAsync(cancellationToken);
+
+    public Task AddAsync(TenantDocumentConfiguration config, CancellationToken cancellationToken = default)
+        => _db.TenantDocumentConfigurations.AddAsync(config, cancellationToken).AsTask();
+
+    public Task UpdateAsync(TenantDocumentConfiguration config, CancellationToken cancellationToken = default)
+    {
+        _db.TenantDocumentConfigurations.Update(config);
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class AppNotificationRepository : IAppNotificationRepository
@@ -3067,3 +3266,32 @@ public sealed class NotificationPreferenceRepository : INotificationPreferenceRe
         await _db.SaveChangesAsync(cancellationToken);
     }
 }
+
+public sealed class PlatformOperatorRepository : IPlatformOperatorRepository
+{
+    private readonly BusinessDbContext _db;
+
+    public PlatformOperatorRepository(BusinessDbContext db) => _db = db;
+
+    public Task<PlatformOperator?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+        => _db.PlatformOperators.FirstOrDefaultAsync(o => o.UserId == userId, cancellationToken);
+
+    public async Task<IReadOnlyList<PlatformOperator>> ListAllAsync(CancellationToken cancellationToken = default)
+        => await _db.PlatformOperators.OrderByDescending(o => o.AssignedAtUtc).ToListAsync(cancellationToken);
+
+    public Task AddAsync(PlatformOperator op, CancellationToken cancellationToken = default)
+        => _db.PlatformOperators.AddAsync(op, cancellationToken).AsTask();
+
+    public Task UpdateAsync(PlatformOperator op, CancellationToken cancellationToken = default)
+    {
+        _db.PlatformOperators.Update(op);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveAsync(PlatformOperator op, CancellationToken cancellationToken = default)
+    {
+        _db.PlatformOperators.Remove(op);
+        return Task.CompletedTask;
+    }
+}
+

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/providers.dart';
 import '../../../../app/router.dart';
 import '../../../../core/config/app_config.dart';
+import '../../../../core/platform/logo_picker_service.dart';
 import '../../../../core/storage/locale_store.dart';
 import '../../../../core/storage/theme_store.dart';
 import '../../../../l10n/loc.dart';
@@ -13,6 +14,7 @@ import '../../../../shared/widgets/wave_background/wave_background.dart';
 import '../../application/settings_controller.dart';
 import '../../data/organization_repository.dart';
 import '../../../authentication/presentation/widgets/quick_pin_setup_sheet.dart';
+import '../../../invoices/presentation/widgets/invoice_branding_sheet.dart';
 import '../../../receipts/domain/receipt_format.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -46,12 +48,60 @@ class SettingsPage extends ConsumerWidget {
     Organization organization,
   ) {
     final loc = context.loc;
+    final isSw = Localizations.localeOf(context).languageCode == 'sw';
+    final logoBytes = LogoPickerService.decodeLogoBytes(organization.logoBase64);
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         _Section(
           title: loc.settingsBusinessInfo,
           children: [
+            ListTile(
+              leading: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.resolveBorder(context)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: logoBytes != null
+                    ? Image.memory(logoBytes, fit: BoxFit.contain)
+                    : const Icon(Icons.add_photo_alternate_outlined,
+                        color: AppColors.primary, size: 22),
+              ),
+              title: Text(
+                isSw
+                    ? 'Nembo ya Kampuni na Mipangilio ya Ankara'
+                    : 'Company Logo & Invoice Branding',
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                logoBytes != null
+                    ? (isSw
+                        ? 'Nembo imewekwa • Benki & Lipa Namba'
+                        : 'Logo active • Bank & Mobile Money details')
+                    : (isSw
+                        ? 'Gusa kuweka nembo, benki na sahihi ya ankara'
+                        : 'Tap to upload logo, bank details & signatory'),
+                style: TextStyle(
+                  color: logoBytes != null
+                      ? AppColors.success
+                      : AppColors.resolveTextSecondary(context),
+                  fontSize: 12.5,
+                ),
+              ),
+              trailing: Icon(Icons.chevron_right,
+                  color: AppColors.resolveTextTertiary(context), size: 20),
+              onTap: () => showInvoiceBrandingSheet(
+                context,
+                organization: organization,
+              ),
+            ),
+            const Divider(height: 1),
             _SettingsTile(
               icon: Icons.store_outlined,
               title: loc.settingsBusinessName,
@@ -81,6 +131,46 @@ class SettingsPage extends ConsumerWidget {
               title: loc.settingsTIN,
               subtitle: organization.taxId ?? '-',
               onTap: () => _editOrganization(context, ref, organization),
+            ),
+            _SettingsTile(
+              icon: Icons.receipt_long_outlined,
+              title: isSw
+                  ? 'VRN (Namba ya Usajili wa VAT)'
+                  : 'VRN (VAT Registration No.)',
+              subtitle: organization.isVatRegistered
+                  ? '${organization.vrn ?? "Imesajiliwa"} • VAT ${organization.defaultVatRate.toStringAsFixed(0)}%'
+                  : (isSw
+                      ? 'Haijasajiliwa VAT (Gusa kusanidi)'
+                      : 'Not VAT Registered (Tap to configure)'),
+              onTap: () => _editOrganization(context, ref, organization),
+            ),
+            _SettingsTile(
+              icon: Icons.account_balance_outlined,
+              title: isSw ? 'Akaunti ya Malipo ya Ankara' : 'Invoice Payment Accounts',
+              subtitle: organization.formattedPaymentInstructions.isNotEmpty
+                  ? organization.formattedPaymentInstructions
+                  : (isSw ? 'Weka Benki na Lipa Namba' : 'Set Bank & Mobile Money'),
+              onTap: () => showInvoiceBrandingSheet(
+                context,
+                organization: organization,
+              ),
+            ),
+            _SettingsTile(
+              icon: Icons.tag,
+              title: isSw ? 'Mtindo wa Namba ya Ankara' : 'Invoice Number Prefix',
+              subtitle: '${organization.effectiveInvoicePrefix}-... (${isSw ? "Gusa kubadilisha" : "Tap to customize"})',
+              onTap: () => showInvoiceBrandingSheet(
+                context,
+                organization: organization,
+              ),
+            ),
+            _SettingsTile(
+              icon: Icons.design_services_outlined,
+              title: isSw ? 'Violezo vya Ankara na Delivery' : 'Invoice & Delivery Templates',
+              subtitle: isSw
+                  ? 'Chagua violezo vya A4, Risiti ya POS (80mm), na rangi za chapa'
+                  : 'Customize A4 layout, POS slip (80mm) and branding colors',
+              onTap: () => context.push(Routes.documentTemplates),
             ),
             _SettingsTile(
               icon: Icons.public_outlined,
@@ -139,10 +229,30 @@ class SettingsPage extends ConsumerWidget {
               onTap: () => context.push(Routes.receiptSettings),
             ),
             _SettingsTile(
+              icon: Icons.qr_code_scanner_outlined,
+              title: Localizations.localeOf(context).languageCode == 'sw'
+                  ? 'Barcode na Lebo'
+                  : 'Barcode & Labels',
+              subtitle: Localizations.localeOf(context).languageCode == 'sw'
+                  ? 'Aina ya barcode (Code 128 / EAN-13), saizi za lebo na tochi'
+                  : 'Symbologies (Code 128 / EAN-13), sticker sizes & styles',
+              onTap: () => context.push(Routes.barcodeSettings),
+            ),
+            _SettingsTile(
               icon: Icons.access_time_outlined,
               title: loc.settingsTimezone,
               subtitle: AppConfig.instance.timezone,
               onTap: () {},
+            ),
+            _SettingsTile(
+              icon: Icons.dashboard_customize_outlined,
+              title: Localizations.localeOf(context).languageCode == 'sw'
+                  ? 'Kifurushi & Usanidi wa Moduli'
+                  : 'Subscription & Modules',
+              subtitle: Localizations.localeOf(context).languageCode == 'sw'
+                  ? 'Tazama au badilisha mfumo unaoutumia (Duka, Ankara, au Mfumo Mzima)'
+                  : 'View or switch business modes (Retail, Invoicing, or All-in-One)',
+              onTap: () => context.push(Routes.billing),
             ),
             _SettingsTile(
               icon: Icons.notifications_outlined,
@@ -258,6 +368,11 @@ class _EditOrgSheetState extends State<_EditOrgSheet> {
   late final TextEditingController _phoneController;
   late final TextEditingController _emailController;
   late final TextEditingController _taxIdController;
+  late final TextEditingController _vrnController;
+  late bool _isVatRegistered;
+  late final TextEditingController _defaultVatRateController;
+  late bool _isTaxInclusive;
+  late final TextEditingController _invoicePrefixController;
   bool _saving = false;
 
   @override
@@ -273,6 +388,17 @@ class _EditOrgSheetState extends State<_EditOrgSheet> {
         TextEditingController(text: widget.organization.email ?? '');
     _taxIdController =
         TextEditingController(text: widget.organization.taxId ?? '');
+    _vrnController =
+        TextEditingController(text: widget.organization.vrn ?? '');
+    _isVatRegistered = widget.organization.isVatRegistered;
+    _defaultVatRateController = TextEditingController(
+      text: widget.organization.defaultVatRate > 0
+          ? widget.organization.defaultVatRate.toStringAsFixed(0)
+          : '18',
+    );
+    _isTaxInclusive = widget.organization.isTaxInclusive;
+    _invoicePrefixController =
+        TextEditingController(text: widget.organization.effectiveInvoicePrefix);
   }
 
   @override
@@ -282,7 +408,10 @@ class _EditOrgSheetState extends State<_EditOrgSheet> {
       _addressController,
       _phoneController,
       _emailController,
-      _taxIdController
+      _taxIdController,
+      _vrnController,
+      _defaultVatRateController,
+      _invoicePrefixController,
     ]) {
       c.dispose();
     }
@@ -334,6 +463,74 @@ class _EditOrgSheetState extends State<_EditOrgSheet> {
             TextFormField(
                 controller: _taxIdController,
                 decoration: InputDecoration(labelText: loc.settingsTIN)),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _vrnController,
+              decoration: const InputDecoration(
+                labelText: 'VRN (VAT Registration No.)',
+                hintText: '40-123456-X',
+              ),
+            ),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Biashara Imesajiliwa VAT?',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Inaruhusu kutoa Ankara Rasmi za Kodi zenye 18% VAT moja kwa moja',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.resolveTextSecondary(context),
+                ),
+              ),
+              value: _isVatRegistered,
+              onChanged: (val) => setState(() => _isVatRegistered = val),
+            ),
+            if (_isVatRegistered) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _defaultVatRateController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Kiwango cha VAT (%)',
+                        suffixText: '%',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Bei Zinajumuisha VAT',
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                      value: _isTaxInclusive,
+                      onChanged: (val) =>
+                          setState(() => _isTaxInclusive = val),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _invoicePrefixController,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: loc.invoicePrefix,
+                hintText: 'INV, CINV, etc.',
+                helperText: loc.invoicePrefixSubtitle,
+              ),
+            ),
             const SizedBox(height: 24),
             SizedBox(
               width: double.infinity,
@@ -368,6 +565,14 @@ class _EditOrgSheetState extends State<_EditOrgSheet> {
         'phone': _phoneController.text,
         'email': _emailController.text,
         'taxId': _taxIdController.text,
+        'vrn': _vrnController.text.trim().isEmpty
+            ? null
+            : _vrnController.text.trim(),
+        'isVatRegistered': _isVatRegistered,
+        'defaultVatRate':
+            double.tryParse(_defaultVatRateController.text.trim()) ?? 18.0,
+        'isTaxInclusive': _isTaxInclusive,
+        'invoicePrefix': _invoicePrefixController.text.trim().toUpperCase(),
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

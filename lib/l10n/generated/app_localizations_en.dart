@@ -3040,4 +3040,197 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get billingPriceLockedMessage =>
       'Renew your subscription to set selling and wholesale prices.';
+
+  @override
+  String get dismiss => 'Dismiss';
+
+  @override
+  String get productFormPriceOptional => 'Selling price (Optional)';
+
+  @override
+  String get productFormPriceOptionalHint =>
+      'Leave empty or 0 to set price at POS checkout';
+
+  @override
+  String get posOpenPriceBadge => 'Open Price';
+
+  @override
+  String posEnterPriceTitle(String name) => 'Enter Price for $name';
+
+  @override
+  String get posEnterPriceSubmit => 'Add to Cart';
+
+  @override
+  String get barcodeScannerTitle => 'Barcode Scanner';
+
+  @override
+  String get barcodeScannerPrompt => 'Point camera at barcode or QR code';
+
+  @override
+  String get barcodeScanContinuous => 'Continuous Mode';
+
+  @override
+  String get barcodeScanSingle => 'Single Scan';
+
+  @override
+  String get barcodeTorchOn => 'Torch On';
+
+  @override
+  String get barcodeTorchOff => 'Torch Off';
+
+  @override
+  String get barcodeGenerate => 'Generate Barcode';
+
+  @override
+  String get barcodeGenerateCode128 => 'Code 128 (Alphanumeric)';
+
+  @override
+  String get barcodeGenerateEan13 => 'EAN-13 (Standard Retail)';
+
+  @override
+  String get barcodeSymbology => 'Symbology';
+
+  @override
+  String get barcodeCustomPrefix => 'Prefix';
+
+  @override
+  String get barcodeSettingsTitle => 'Barcode & Labels';
+
+  @override
+  String get barcodeSettingsSubtitle =>
+      'Configure barcode symbologies, styles & sticker sizes';
+
+  @override
+  String get barcodePrintLabel => 'Print Label';
+
+  @override
+  String get barcodePrintLabels => 'Print Labels';
+
+  @override
+  String get barcodeLabelSize => 'Label Size';
+
+  @override
+  String get barcodeLabelWidth => 'Width (mm)';
+
+  @override
+  String get barcodeLabelHeight => 'Height (mm)';
+
+  @override
+  String get barcodeLabelQuantity => 'Number of Copies';
+
+  @override
+  String get barcodeLabelPrintBluetooth => 'Print via Bluetooth';
+
+  @override
+  String get barcodeLabelPrintPdf => 'Print / Share PDF';
+
+  @override
+  String get barcodeLabelCustomSize => 'Custom Size (mm)';
+
+  @override
+  String get barcodeDigitalStockroomTitle => 'Stock Locator';
+
+  @override
+  String get barcodeAisleBin => 'Aisle / Shelf / Bin';
+
+  @override
+  String get barcodeAisleBinHint => 'e.g. Aisle 3, Bin B-12';
+
+  @override
+  String get barcodeLocation => 'Location';
+
+  @override
+  String get barcodeMultiBranchStock => 'Stock in All Branches';
+
+  @override
+  String get barcodeFastMover => 'Fast Mover';
+
+  @override
+  String get barcodeLowStockWarning => 'Low Stock Alert';
+
+  @override
+  String get barcodeScanProduct => 'Scan Barcode';
+
+  @override
+  String barcodeNotFound(String code) => 'Product not found for barcode: $code';
+
+  @override
+  String barcodeItemAdded(String name) => '$name added to cart';
+
+  @override
+  String get invoiceGenerateDeliveryNote => 'Generate Delivery Note';
+
+  @override
+  String get invoiceDeliveryNoteSubtitle =>
+      'Create official dispatch note for items in transit';
+
+  @override
+  String get deliveryNoteDriver => 'Driver / Transporter Name';
+
+  @override
+  String get deliveryNoteDriverHint => 'e.g. John Mwita';
+
+  @override
+  String get deliveryNoteVehicle => 'Vehicle / Plate No.';
+
+  @override
+  String get deliveryNoteVehicleHint => 'e.g. T 123 ABC';
+
+  @override
+  String get deliveryNoteDestination => 'Destination / Delivery Address';
+
+  @override
+  String get deliveryNoteDestinationHint => 'e.g. Kariakoo Market, St. 4';
+
+  @override
+  String get deliveryNoteItemsToDeliver => 'Items to Deliver';
+
+  @override
+  String get deliveryNoteConfirmCreate => 'Generate & Print Delivery Note';
+
+  @override
+  String get deliveryNoteSuccess => 'Delivery Note generated successfully';
+
+  @override
+  String get deliveryNoteQuantity => 'Qty';
+
+  @override
+  String get invoicePrefix => 'Invoice Number Prefix';
+
+  @override
+  String get invoicePrefixHint => 'e.g. INV or your business code';
+
+  @override
+  String get invoicePrefixSubtitle =>
+      'Customize the prefix code before invoice numbers (e.g. INV-2026-0001)';
+
+  @override
+  String get invoicePrefixStandard => 'Standard (INV)';
+
+  @override
+  String get invoicePrefixCustomer => 'Customer Invoice (CINV)';
+
+  @override
+  String get invoicePrefixCustom => 'Custom Code';
+
+  @override
+  String get invoiceCurrency => 'Currency';
+
+  @override
+  String get invoiceExchangeRate => 'Exchange rate';
+
+  @override
+  String invoiceRateHelper(String invoiceCurrency, String baseCurrency) {
+    return '1 $invoiceCurrency = ? $baseCurrency';
+  }
+
+  @override
+  String invoiceConvertedFromBase(String baseAmount) {
+    return 'Base: $baseAmount';
+  }
+
+  @override
+  String invoiceBaseEquivalent(String baseAmount) {
+    return '≈ $baseAmount';
+  }
 }

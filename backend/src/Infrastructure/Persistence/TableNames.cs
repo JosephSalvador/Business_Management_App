@@ -50,6 +50,7 @@ public static class Tables
         public const string EmailVerificationCodes = "EmailVerificationCodes";
         public const string PasswordResetCodes = "PasswordResetCodes";
         public const string InvitationCodes = "InvitationCodes";
+        public const string PlatformOperators = "PlatformOperators";
     }
 
     public static class Catalog
@@ -148,6 +149,10 @@ public static class Tables
     {
         public const string CustomerInvoices = "CustomerInvoices";
         public const string CustomerInvoiceLines = "CustomerInvoiceLines";
+        public const string DeliveryNotes = "DeliveryNotes";
+        public const string DeliveryNoteItems = "DeliveryNoteItems";
+        public const string DocumentTemplates = "DocumentTemplates";
+        public const string TenantDocumentConfigurations = "TenantDocumentConfigurations";
     }
 
     public static class Notifications

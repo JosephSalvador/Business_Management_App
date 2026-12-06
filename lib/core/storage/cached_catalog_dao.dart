@@ -140,6 +140,24 @@ class CachedCatalogDao {
         .getSingleOrNull();
   }
 
+  /// Looks a product row up by its barcode offline.
+  Future<CachedProduct?> byBarcode(String tenantId, String barcode) {
+    final clean = barcode.trim();
+    return (_db.select(_db.cachedProducts)
+          ..where((t) => t.tenantId.equals(tenantId) & t.barcode.equals(clean)))
+        .getSingleOrNull();
+  }
+
+  /// Looks up a product by matching either barcode, SKU, or product ID.
+  Future<CachedProduct?> byBarcodeOrSku(String tenantId, String code) async {
+    final clean = code.trim();
+    final byBar = await byBarcode(tenantId, clean);
+    if (byBar != null) return byBar;
+    final byS = await bySku(tenantId, clean);
+    if (byS != null) return byS;
+    return byId(tenantId, clean);
+  }
+
   /// Last-known server balance minus quantities held by still-pending offline
   /// sales. This projection is what the POS sells against (M5.5); the cache
   /// itself is never modified by sales.
@@ -234,7 +252,15 @@ class CachedCatalogDao {
         .get();
   }
 
+  /// Returns cached stock rows across all warehouses for a given product.
+  Future<List<CachedStockData>> stockForProduct(String tenantId, String productId) {
+    return (_db.select(_db.cachedStock)
+          ..where((t) => t.tenantId.equals(tenantId) & t.productId.equals(productId)))
+        .get();
+  }
+
   /// Cached warehouse catalog (multi-warehouse hubs + POS). The read model
+
   /// is replaced wholesale on refresh, exactly like products/stock.
   Future<List<CachedWarehouse>> warehouses(String tenantId) {
     return (_db.select(_db.cachedWarehouses)
@@ -311,6 +337,19 @@ class CachedCatalogDao {
 
   Future<void> upsertProduct(CachedProductsCompanion product) async {
     await _db.into(_db.cachedProducts).insertOnConflictUpdate(product);
+  }
+
+  Future<void> updateRetailPrice({
+    required String tenantId,
+    required String productId,
+    required double retailPrice,
+  }) async {
+    await (_db.update(_db.cachedProducts)
+          ..where((t) => t.tenantId.equals(tenantId) & t.productId.equals(productId)))
+        .write(CachedProductsCompanion(
+      retailPrice: Value(retailPrice),
+      fetchedAt: Value(DateTime.now().toUtc()),
+    ));
   }
 
   /// When the product catalog was last fully replaced via [replaceCatalog].

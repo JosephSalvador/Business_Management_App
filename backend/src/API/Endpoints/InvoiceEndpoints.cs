@@ -66,14 +66,35 @@ public static class InvoiceEndpoints
                 request.Currency,
                 request.IssueDate,
                 request.DueDate,
-                request.Notes),
+                request.Notes,
+                request.DocumentTitle,
+                request.ReferenceNumber,
+                request.PaymentTerms,
+                request.CustomerName,
+                request.CustomerAttention,
+                request.CustomerPhone,
+                request.CustomerEmail,
+                request.CustomerAddress,
+                request.CustomerTin,
+                request.DiscountAmount,
+                request.InitialAmountPaid,
+                request.PaymentMethod,
+                request.PaymentReference,
+                request.PaymentInstructions,
+                request.AuthorizedSignatoryName,
+                request.AuthorizedSignatoryTitle,
+                request.Id,
+                request.InitialPayments,
+                request.VerificationToken,
+                request.ExchangeRate,
+                request.BaseCurrency),
             cancellationToken)).ToApiResult();
 
     private static async Task<IResult> RecordPaymentAsync(
         Guid invoiceId, RecordPaymentRequest request, ISender sender, CancellationToken cancellationToken)
         => (await sender.Send(
             new RecordCustomerInvoicePaymentCommand(
-                invoiceId, request.Amount, request.Method, request.Reference),
+                invoiceId, request.Amount, request.Method, request.Reference, request.PaidAt, request.PaymentId),
             cancellationToken)).ToApiResult();
 
     private static async Task<IResult> VoidInvoiceAsync(
@@ -87,10 +108,33 @@ public static class InvoiceEndpoints
         string Currency = "TZS",
         DateTime? IssueDate = null,
         DateTime? DueDate = null,
-        string? Notes = null);
+        string? Notes = null,
+        string? DocumentTitle = null,
+        string? ReferenceNumber = null,
+        string? PaymentTerms = null,
+        string? CustomerName = null,
+        string? CustomerAttention = null,
+        string? CustomerPhone = null,
+        string? CustomerEmail = null,
+        string? CustomerAddress = null,
+        string? CustomerTin = null,
+        decimal DiscountAmount = 0m,
+        decimal InitialAmountPaid = 0m,
+        string? PaymentMethod = null,
+        string? PaymentReference = null,
+        string? PaymentInstructions = null,
+        string? AuthorizedSignatoryName = null,
+        string? AuthorizedSignatoryTitle = null,
+        Guid? Id = null,
+        IReadOnlyList<CustomerInvoicePaymentRequest>? InitialPayments = null,
+        string? VerificationToken = null,
+        decimal ExchangeRate = 1m,
+        string? BaseCurrency = null);
 
     private sealed record RecordPaymentRequest(
         decimal Amount,
         string? Method = null,
-        string? Reference = null);
+        string? Reference = null,
+        DateTime? PaidAt = null,
+        Guid? PaymentId = null);
 }

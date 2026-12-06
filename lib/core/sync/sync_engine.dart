@@ -10,9 +10,11 @@ import '../../features/finance/data/money_account_repository.dart';
 import '../../features/inventory/data/inventory_repository.dart';
 import '../../features/products/data/product_repository.dart';
 import '../../features/products/domain/catalog.dart' show PriceList;
+import '../../features/invoices/data/delivery_note_repository.dart';
+import '../../features/invoices/data/invoice_repository.dart';
 import '../../features/purchases/data/purchase_repository.dart';
 import '../../features/sales/data/sale_repository.dart';
-import '../../features/sales/domain/sale.dart' show QuickSaleDefaults;
+import '../../features/sales/domain/sale.dart' show QuickSaleDefaults, SaleDto;
 import '../../features/suppliers/data/supplier_repository.dart';
 import '../storage/sync_queue_dao.dart' show QueuedOperation;
 import 'local_sales_service.dart';
@@ -53,6 +55,7 @@ class SyncEngine {
   SyncEngine({
     required LocalSalesService salesService,
     required SaleRepository repository,
+    FutureOr<String?> Function()? tenantIdOf,
     ExpenseRepository? expenseRepository,
     CustomerRepository? customerRepository,
     InventoryRepository? inventoryRepository,
@@ -60,18 +63,24 @@ class SyncEngine {
     ProductRepository? productRepository,
     SupplierRepository? supplierRepository,
     PurchaseRepository? purchaseRepository,
+    InvoiceRepository? invoiceRepository,
+    DeliveryNoteRepository? deliveryNoteRepository,
   })  : _salesService = salesService,
         _repository = repository,
+        _tenantIdOf = tenantIdOf,
         _expenseRepository = expenseRepository,
         _customerRepository = customerRepository,
         _inventoryRepository = inventoryRepository,
         _moneyAccountRepository = moneyAccountRepository,
         _productRepository = productRepository,
         _supplierRepository = supplierRepository,
-        _purchaseRepository = purchaseRepository;
+        _purchaseRepository = purchaseRepository,
+        _invoiceRepository = invoiceRepository,
+        _deliveryNoteRepository = deliveryNoteRepository;
 
   final LocalSalesService _salesService;
   final SaleRepository _repository;
+  final FutureOr<String?> Function()? _tenantIdOf;
   final ExpenseRepository? _expenseRepository;
   final CustomerRepository? _customerRepository;
   final InventoryRepository? _inventoryRepository;
@@ -79,6 +88,8 @@ class SyncEngine {
   final ProductRepository? _productRepository;
   final SupplierRepository? _supplierRepository;
   final PurchaseRepository? _purchaseRepository;
+  final InvoiceRepository? _invoiceRepository;
+  final DeliveryNoteRepository? _deliveryNoteRepository;
 
   Future<void> Function(SyncOutcome)? onDrained;
 
@@ -97,8 +108,14 @@ class SyncEngine {
     final outcome = SyncOutcome();
     try {
       while (true) {
+        final activeTenantId = await _tenantIdOf?.call();
+        if (_tenantIdOf != null &&
+            (activeTenantId == null || activeTenantId.isEmpty)) {
+          break;
+        }
         final op = await _salesService.claimNext(
           now: DateTime.now().toUtc(),
+          tenantId: activeTenantId,
           ignoreSchedule: forceRetryAll,
         );
         if (op == null) {
@@ -226,6 +243,10 @@ class SyncEngine {
         return _deliverPurchaseSubmit(op, outcome);
       case 'purchase.cancel':
         return _deliverPurchaseCancel(op, outcome);
+      case 'invoice.create':
+        return _deliverInvoiceCreate(op, outcome);
+      case 'delivery_note.create':
+        return _deliverDeliveryNoteCreate(op, outcome);
       default:
         await _salesService.markQueueFailed(
           op.operationId,
@@ -264,23 +285,46 @@ class SyncEngine {
         }
       }
 
-      if (body['branchId'] == null) {
+      final rawBranchId = body['branchId']?.toString() ?? '';
+      if (rawBranchId.isEmpty ||
+          rawBranchId.startsWith('offline') ||
+          rawBranchId.startsWith('local') ||
+          rawBranchId == '00000000-0000-0000-0000-000000000000') {
         final realBranchId = await _repository.defaultBranchId();
         if (realBranchId != null) {
           body['branchId'] = realBranchId;
         }
       }
 
-      final sale = await _repository.create(
-        body: body,
-        idempotencyKey: op.operationId,
-      );
+      SaleDto sale;
+      try {
+        sale = await _repository.create(
+          body: body,
+          idempotencyKey: op.operationId,
+        );
+      } on NotFoundException {
+        final realBranchId = await _repository.defaultBranchId();
+        if (realBranchId != null && realBranchId != body['branchId']) {
+          body['branchId'] = realBranchId;
+          body.remove('warehouseId');
+          sale = await _repository.create(
+            body: body,
+            idempotencyKey: op.operationId,
+          );
+        } else {
+          rethrow;
+        }
+      }
+
       await _salesService.markSaleSynced(
         clientSaleId: op.aggregateId,
         serverSaleId: sale.id,
         serverNumber: sale.number,
       );
       outcome.synced++;
+      return _DeliveryResult.continue_;
+    } on NotFoundException catch (error) {
+      await _conflict(op, outcome, 'NOT_FOUND', error.message);
       return _DeliveryResult.continue_;
     } on ValidationException catch (error) {
       final code =
@@ -1028,6 +1072,116 @@ class SyncEngine {
       outcome.synced++;
       return _DeliveryResult.continue_;
     } on ConflictException {
+      await _salesService.queue.markSynced(op.operationId, 'synced');
+      outcome.synced++;
+      return _DeliveryResult.continue_;
+    } on ValidationException catch (error) {
+      await _conflict(op, outcome, 'VALIDATION', error.message);
+      return _DeliveryResult.continue_;
+    } on UnauthorizedException {
+      await _salesService.releaseUnattempted(op.operationId);
+      outcome.pausedForSession = true;
+      return _DeliveryResult.stop;
+    } on ForbiddenException catch (error) {
+      await _fail(op, outcome, 'PERMISSION', error.message);
+      return _DeliveryResult.continue_;
+    } on NetworkException {
+      await _retryLater(op, outcome);
+      outcome.wentOffline = true;
+      return _DeliveryResult.stop;
+    } on TimeoutException {
+      await _retryLater(op, outcome);
+      return _DeliveryResult.stop;
+    } on ServerException {
+      await _retryLater(op, outcome);
+      return _DeliveryResult.continue_;
+    } catch (e) {
+      await _fail(op, outcome, 'UNKNOWN_ERROR', e.toString());
+      return _DeliveryResult.continue_;
+    }
+  }
+
+  Future<_DeliveryResult> _deliverInvoiceCreate(
+    QueuedOperation op,
+    SyncOutcome outcome,
+  ) async {
+    if (_invoiceRepository == null) {
+      await _retryLater(op, outcome);
+      return _DeliveryResult.continue_;
+    }
+    try {
+      final body = jsonDecode(op.payload) as Map<String, dynamic>;
+      final id = (body['id'] as String?) ?? op.aggregateId;
+      final response = await _repository.apiClient.post<dynamic>(
+        '/api/v1/invoices',
+        body: body,
+        headers: {'Idempotency-Key': id},
+      );
+      String? serverNumber;
+      if (response.data is Map) {
+        serverNumber = (response.data as Map)['number']?.toString();
+      }
+      await _invoiceRepository.markSynced(id, serverNumber: serverNumber);
+      await _salesService.queue.markSynced(op.operationId, serverNumber ?? 'synced');
+      outcome.synced++;
+      return _DeliveryResult.continue_;
+    } on ConflictException {
+      await _invoiceRepository.markSynced(op.aggregateId);
+      await _salesService.queue.markSynced(op.operationId, 'synced');
+      outcome.synced++;
+      return _DeliveryResult.continue_;
+    } on ValidationException catch (error) {
+      await _conflict(op, outcome, 'VALIDATION', error.message);
+      return _DeliveryResult.continue_;
+    } on UnauthorizedException {
+      await _salesService.releaseUnattempted(op.operationId);
+      outcome.pausedForSession = true;
+      return _DeliveryResult.stop;
+    } on ForbiddenException catch (error) {
+      await _fail(op, outcome, 'PERMISSION', error.message);
+      return _DeliveryResult.continue_;
+    } on NetworkException {
+      await _retryLater(op, outcome);
+      outcome.wentOffline = true;
+      return _DeliveryResult.stop;
+    } on TimeoutException {
+      await _retryLater(op, outcome);
+      return _DeliveryResult.stop;
+    } on ServerException {
+      await _retryLater(op, outcome);
+      return _DeliveryResult.continue_;
+    } catch (e) {
+      await _fail(op, outcome, 'UNKNOWN_ERROR', e.toString());
+      return _DeliveryResult.continue_;
+    }
+  }
+
+  Future<_DeliveryResult> _deliverDeliveryNoteCreate(
+    QueuedOperation op,
+    SyncOutcome outcome,
+  ) async {
+    if (_deliveryNoteRepository == null) {
+      await _retryLater(op, outcome);
+      return _DeliveryResult.continue_;
+    }
+    try {
+      final body = jsonDecode(op.payload) as Map<String, dynamic>;
+      final id = (body['id'] as String?) ?? op.aggregateId;
+      final response = await _repository.apiClient.post<dynamic>(
+        '/api/v1/delivery-notes',
+        body: body,
+        headers: {'Idempotency-Key': id},
+      );
+      String? serverNumber;
+      if (response.data is Map) {
+        serverNumber = (response.data as Map)['number']?.toString();
+      }
+      await _deliveryNoteRepository.markSynced(id, serverNumber: serverNumber);
+      await _salesService.queue.markSynced(op.operationId, serverNumber ?? 'synced');
+      outcome.synced++;
+      return _DeliveryResult.continue_;
+    } on ConflictException {
+      await _deliveryNoteRepository.markSynced(op.aggregateId);
       await _salesService.queue.markSynced(op.operationId, 'synced');
       outcome.synced++;
       return _DeliveryResult.continue_;

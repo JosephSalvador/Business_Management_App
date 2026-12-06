@@ -5875,6 +5875,98 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Renew your subscription to set selling and wholesale prices.'**
   String get billingPriceLockedMessage;
+
+  /// No description provided for @dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismiss;
+
+  /// No description provided for @productFormPriceOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Selling price (Optional)'**
+  String get productFormPriceOptional;
+
+  /// No description provided for @productFormPriceOptionalHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave empty or 0 to set price at POS checkout'**
+  String get productFormPriceOptionalHint;
+
+  /// No description provided for @posOpenPriceBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Price'**
+  String get posOpenPriceBadge;
+
+  /// No description provided for @posEnterPriceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter Price for {name}'**
+  String posEnterPriceTitle(String name);
+
+  /// No description provided for @posEnterPriceSubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to Cart'**
+  String get posEnterPriceSubmit;
+
+  String get barcodeScannerTitle;
+  String get barcodeScannerPrompt;
+  String get barcodeScanContinuous;
+  String get barcodeScanSingle;
+  String get barcodeTorchOn;
+  String get barcodeTorchOff;
+  String get barcodeGenerate;
+  String get barcodeGenerateCode128;
+  String get barcodeGenerateEan13;
+  String get barcodeSymbology;
+  String get barcodeCustomPrefix;
+  String get barcodeSettingsTitle;
+  String get barcodeSettingsSubtitle;
+  String get barcodePrintLabel;
+  String get barcodePrintLabels;
+  String get barcodeLabelSize;
+  String get barcodeLabelWidth;
+  String get barcodeLabelHeight;
+  String get barcodeLabelQuantity;
+  String get barcodeLabelPrintBluetooth;
+  String get barcodeLabelPrintPdf;
+  String get barcodeLabelCustomSize;
+  String get barcodeDigitalStockroomTitle;
+  String get barcodeAisleBin;
+  String get barcodeAisleBinHint;
+  String get barcodeLocation;
+  String get barcodeMultiBranchStock;
+  String get barcodeFastMover;
+  String get barcodeLowStockWarning;
+  String get barcodeScanProduct;
+  String barcodeNotFound(String code);
+  String barcodeItemAdded(String name);
+  String get invoiceGenerateDeliveryNote;
+  String get invoiceDeliveryNoteSubtitle;
+  String get deliveryNoteDriver;
+  String get deliveryNoteDriverHint;
+  String get deliveryNoteVehicle;
+  String get deliveryNoteVehicleHint;
+  String get deliveryNoteDestination;
+  String get deliveryNoteDestinationHint;
+  String get deliveryNoteItemsToDeliver;
+  String get deliveryNoteConfirmCreate;
+  String get deliveryNoteSuccess;
+  String get deliveryNoteQuantity;
+  String get invoicePrefix;
+  String get invoicePrefixHint;
+  String get invoicePrefixSubtitle;
+  String get invoicePrefixStandard;
+  String get invoicePrefixCustomer;
+  String get invoicePrefixCustom;
+  String get invoiceCurrency;
+  String get invoiceExchangeRate;
+  String invoiceRateHelper(String invoiceCurrency, String baseCurrency);
+  String invoiceConvertedFromBase(String baseAmount);
+  String invoiceBaseEquivalent(String baseAmount);
 }
 
 class _AppLocalizationsDelegate

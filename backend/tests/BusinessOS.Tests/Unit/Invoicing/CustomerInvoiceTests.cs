@@ -239,4 +239,67 @@ public sealed class CustomerInvoiceTests
 
         Assert.Throws<InvalidOperationException>(() => invoice.Void(UserId, Now));
     }
+
+    [Fact]
+    public void Create_WithForeignCurrencyAndExchangeRate_ComputesBaseTotalAmount()
+    {
+        var invoice = CustomerInvoice.Create(
+            TenantId,
+            "CI-2026-0099",
+            new[] { Line("Consulting", 2m, 50m) },
+            currency: "usd",
+            issueDate: Now,
+            nowUtc: Now,
+            exchangeRate: 2650m,
+            baseCurrency: "tzs");
+
+        Assert.Equal("USD", invoice.Currency);
+        Assert.Equal("TZS", invoice.BaseCurrency);
+        Assert.Equal(2650m, invoice.ExchangeRate);
+        Assert.Equal(100m, invoice.TotalAmount);
+        Assert.Equal(265_000m, invoice.BaseTotalAmount);
+    }
+
+    [Fact]
+    public void Create_WhenCurrencyMatchesBaseCurrency_LocksExchangeRateToOne()
+    {
+        var invoice = CustomerInvoice.Create(
+            TenantId,
+            "CI-2026-0100",
+            new[] { Line("Item", 1m, 50_000m) },
+            currency: "TZS",
+            issueDate: Now,
+            nowUtc: Now,
+            exchangeRate: 2650m,
+            baseCurrency: "TZS");
+
+        Assert.Equal("TZS", invoice.Currency);
+        Assert.Equal("TZS", invoice.BaseCurrency);
+        Assert.Equal(1m, invoice.ExchangeRate);
+        Assert.Equal(50_000m, invoice.BaseTotalAmount);
+    }
+
+    [Fact]
+    public void Create_WithNonPositiveExchangeRate_Throws()
+    {
+        var zeroEx = Assert.Throws<ArgumentException>(() =>
+            CustomerInvoice.Create(
+                TenantId,
+                "CI-2026-0101",
+                new[] { Line() },
+                currency: "USD",
+                exchangeRate: 0m,
+                baseCurrency: "TZS"));
+        Assert.Equal("exchangeRate", zeroEx.ParamName);
+
+        var negEx = Assert.Throws<ArgumentException>(() =>
+            CustomerInvoice.Create(
+                TenantId,
+                "CI-2026-0102",
+                new[] { Line() },
+                currency: "USD",
+                exchangeRate: -10m,
+                baseCurrency: "TZS"));
+        Assert.Equal("exchangeRate", negEx.ParamName);
+    }
 }

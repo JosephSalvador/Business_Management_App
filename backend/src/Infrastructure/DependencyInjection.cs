@@ -9,6 +9,7 @@ using BusinessOS.Infrastructure.Persistence;
 using BusinessOS.Infrastructure.Repositories;
 using BusinessOS.Infrastructure.Persistence.Repositories;
 using BusinessOS.Infrastructure.Security;
+using BusinessOS.Infrastructure.Services;
 using BusinessOS.Shared.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -23,7 +24,9 @@ public static class DependencyInjection
     {
         services.AddHttpContextAccessor();
 
-        services.AddDbContextPool<BusinessDbContext>((serviceProvider, options) =>
+        // Not pooled on purpose: the context captures the scoped ITenantContext for its global
+        // tenant query filters, and a pooled instance would carry a stale tenant between requests.
+        services.AddDbContext<BusinessDbContext>((serviceProvider, options) =>
         {
             var config = serviceProvider.GetRequiredService<IConfiguration>();
             var connectionString = config.GetConnectionString("Default")
@@ -83,9 +86,24 @@ public static class DependencyInjection
         services.AddScoped<IPaymentInstructionRepository, PaymentInstructionRepository>();
         services.AddScoped<IInvoiceRepository, InvoiceRepository>();
         services.AddScoped<ICustomerInvoiceRepository, CustomerInvoiceRepository>();
+        services.AddScoped<IDeliveryNoteRepository, DeliveryNoteRepository>();
+        services.AddScoped<IInvoiceNumberSequenceService, InvoiceNumberSequenceService>();
+        services.AddScoped<IDocumentTemplateRepository, DocumentTemplateRepository>();
+        services.AddScoped<ITenantDocumentConfigurationRepository, TenantDocumentConfigurationRepository>();
+        services.AddSingleton<IHtmlSanitizerService, HtmlSanitizerService>();
+        services.AddScoped<IDocumentTemplateRenderService, InvoiceTemplateRenderService>();
+        services.AddHttpClient();
+        services.AddScoped<IExchangeRateFeedService, ExchangeRateFeedService>();
+        services.AddMemoryCache();
         services.AddScoped<IAppNotificationRepository, AppNotificationRepository>();
         services.AddScoped<IUserDeviceRepository, UserDeviceRepository>();
         services.AddScoped<INotificationPreferenceRepository, NotificationPreferenceRepository>();
+        services.AddScoped<IPlatformOperatorRepository, PlatformOperatorRepository>();
+        services.AddScoped<IFleetAdminRepository, FleetAdminRepository>();
+        services.AddScoped<IOmniTenantCatalogRepository, OmniTenantCatalogRepository>();
+        services.AddScoped<IOmniTenantSalesRepository, OmniTenantSalesRepository>();
+        services.AddScoped<IOmniTenantInvoicesRepository, OmniTenantInvoicesRepository>();
+        services.AddScoped<IPlatformTeamRepository, PlatformTeamRepository>();
         services.AddScoped<IAccountMappingService, AccountMappingService>();
         services.AddScoped<IReportRepository, ReportRepository>();
         services.AddSingleton<ICsvExportService, CsvExportService>();

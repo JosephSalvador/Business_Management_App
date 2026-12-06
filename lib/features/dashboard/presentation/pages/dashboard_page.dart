@@ -12,8 +12,17 @@ import '../../../../shared/design_system/app_colors.dart';
 import '../../../../shared/design_system/responsive.dart';
 import '../../../../shared/format/money.dart';
 import '../../application/dashboard_controller.dart';
+import '../../data/dashboard_repository.dart' show DashboardSummary;
+import '../widgets/cashflow_comparison_chart.dart';
+import '../widgets/invoice_dashboard_sections.dart';
 import '../widgets/revenue_line_chart.dart';
+import '../../../../app/router.dart';
+import '../../../capabilities/domain/capabilities.dart';
+import '../../../invoices/application/invoices_controller.dart';
+import '../../../invoices/domain/invoice.dart';
 import '../../../notifications/presentation/widgets/notification_bell_button.dart';
+import '../../../settings/application/settings_controller.dart';
+import '../../../settings/data/organization_repository.dart';
 
 class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
@@ -50,6 +59,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     ref
         .read(dashboardControllerProvider.notifier)
         .refresh(trendDays: _trendDaysForPeriod());
+    final enabled = ref.read(enabledModulesProvider);
+    if (enabled.contains(WorkspaceModule.invoicing)) {
+      ref.read(invoicesControllerProvider.notifier).load(silent: true);
+      ref.read(settingsControllerProvider.notifier).load(silent: true);
+    }
   }
 
   @override
@@ -57,32 +71,80 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final state = ref.watch(dashboardControllerProvider);
     final auth = ref.watch(authControllerProvider);
     final connection = ref.watch(connectionQualityProvider);
+    final enabledModules = ref.watch(enabledModulesProvider);
+    final mode = resolveDashboardWorkspaceMode(enabledModules);
+    final invoicesState = ref.watch(invoicesControllerProvider);
+    final settingsState = ref.watch(settingsControllerProvider);
+
+    final invoices = invoicesState is InvoicesLoaded
+        ? invoicesState.items
+        : const <CustomerInvoiceSummary>[];
+    final Organization? organization =
+        settingsState is SettingsLoaded ? settingsState.organization : null;
 
     final userName = auth is AuthAuthenticated
         ? auth.session.user.fullName.split(' ').first
         : '';
+    final isImpersonation =
+        auth is AuthAuthenticated && auth.session.user.isImpersonation;
+
+    final effectiveLoaded = switch (state) {
+      DashboardLoaded() => state,
+      DashboardFailure() when mode == DashboardWorkspaceMode.invoiceOnly =>
+        const DashboardLoaded(
+          summary: DashboardSummary(
+            branchName: '',
+            revenueToday: 0,
+            totalProducts: 0,
+          ),
+          lowStock: [],
+          recentActivity: [],
+          trendData: [],
+          topProducts: [],
+          isFromCache: true,
+        ),
+      DashboardLoading()
+          when mode == DashboardWorkspaceMode.invoiceOnly &&
+              invoicesState is InvoicesLoaded =>
+        const DashboardLoaded(
+          summary: DashboardSummary(
+            branchName: '',
+            revenueToday: 0,
+            totalProducts: 0,
+          ),
+          lowStock: [],
+          recentActivity: [],
+          trendData: [],
+          topProducts: [],
+        ),
+      _ => null,
+    };
 
     return Scaffold(
-      body: state is DashboardLoading
-          ? const Center(child: CircularProgressIndicator())
-          : state is DashboardFailure
+      body: effectiveLoaded == null
+          ? (state is DashboardFailure
               ? _ErrorView(
                   message: state.message,
                   onRetry: _loadForPeriod,
                 )
-              : RefreshIndicator(
-                  onRefresh: () async => _loadForPeriod(),
-                  child: _DashboardBody(
-                    state: state as DashboardLoaded,
-                    selectedPeriod: _selectedPeriod,
-                    onPeriodChanged: (i) {
-                      setState(() => _selectedPeriod = i);
-                      _loadForPeriod();
-                    },
-                    userName: userName,
-                    connectionQuality: connection,
-                  ),
-                ),
+              : const Center(child: CircularProgressIndicator()))
+          : RefreshIndicator(
+              onRefresh: () async => _loadForPeriod(),
+              child: _DashboardBody(
+                state: effectiveLoaded,
+                mode: mode,
+                invoices: invoices,
+                organization: organization,
+                selectedPeriod: _selectedPeriod,
+                onPeriodChanged: (i) {
+                  setState(() => _selectedPeriod = i);
+                  _loadForPeriod();
+                },
+                userName: userName,
+                connectionQuality: connection,
+                isImpersonation: isImpersonation,
+              ),
+            ),
     );
   }
 }
@@ -92,17 +154,25 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 class _DashboardBody extends StatelessWidget {
   const _DashboardBody({
     required this.state,
+    required this.mode,
+    required this.invoices,
+    required this.organization,
     required this.selectedPeriod,
     required this.onPeriodChanged,
     required this.userName,
     required this.connectionQuality,
+    this.isImpersonation = false,
   });
 
   final DashboardLoaded state;
+  final DashboardWorkspaceMode mode;
+  final List<CustomerInvoiceSummary> invoices;
+  final Organization? organization;
   final int selectedPeriod;
   final ValueChanged<int> onPeriodChanged;
   final String userName;
   final ConnectionQuality connectionQuality;
+  final bool isImpersonation;
 
   List<SalesTrendPoint> _filteredTrend() {
     final now = DateTime.now();
@@ -130,15 +200,57 @@ class _DashboardBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
+    final isSw = Localizations.localeOf(context).languageCode == 'sw';
     final isDesktop = Responsive.isDesktop(context);
     final padding = Responsive.getPagePadding(context);
     final trend = _filteredTrend();
     final revenue = trend.fold<double>(0, (s, p) => s + p.revenue);
     final transactions = trend.fold<int>(0, (s, p) => s + p.saleCount);
+    final baseCurrency = (organization?.currency != null &&
+            organization!.currency!.trim().isNotEmpty)
+        ? organization!.currency!.trim().toUpperCase()
+        : 'TZS';
+    final invoicePrefix = organization?.invoicePrefix;
+    final invoiceMetrics = mode == DashboardWorkspaceMode.posOnly
+        ? null
+        : computeInvoiceDashboardMetrics(
+            invoices: invoices,
+            selectedPeriod: selectedPeriod,
+          );
 
     return ListView(
       padding: EdgeInsets.zero,
       children: [
+        if (isImpersonation) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.shield_outlined,
+                      size: 18, color: Color(0xFFB45309)),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Hali ya Usaidizi (Support Mode) — Umeingia kama Msimamizi wa Jolinx kusaidia duka hili.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (state.isFromCache) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -148,7 +260,8 @@ class _DashboardBody extends StatelessWidget {
                 color: AppColors.resolveCardBackground(context),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: AppColors.resolveOutline(context).withValues(alpha: 0.4),
+                  color:
+                      AppColors.resolveOutline(context).withValues(alpha: 0.4),
                 ),
               ),
               child: Row(
@@ -176,6 +289,7 @@ class _DashboardBody extends StatelessWidget {
         _GreetingHeader(
           userName: userName,
           connectionQuality: connectionQuality,
+          mode: mode,
         ),
         Padding(
           padding: padding.copyWith(top: 14),
@@ -186,133 +300,486 @@ class _DashboardBody extends StatelessWidget {
                 selected: selectedPeriod,
                 onChanged: onPeriodChanged,
               ),
-              const SizedBox(height: 16),
-              if (isDesktop)
-                Row(
-                  children: [
-                    Expanded(
-                      child: _KpiCard(
-                        label: loc.dashboardRevenueLabel,
-                        value: formatMoney(revenue),
-                        icon: Icons.attach_money_rounded,
-                        color: const Color(0xFF1565C0),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _KpiCard(
-                        label: loc.dashboardTransactionsLabel,
-                        value: '$transactions',
-                        icon: Icons.receipt_long_rounded,
-                        color: const Color(0xFF00B894),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _KpiCard(
-                        label: loc.dashboardTotalProducts,
-                        value: '${state.summary.totalProducts}',
-                        icon: Icons.inventory_2_outlined,
-                        color: const Color(0xFFF59E0B),
-                      ),
-                    ),
-                  ],
-                )
-              else ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: _KpiCard(
-                        label: loc.dashboardRevenueLabel,
-                        value: formatMoney(revenue),
-                        icon: Icons.attach_money_rounded,
-                        color: const Color(0xFF1565C0),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _KpiCard(
-                        label: loc.dashboardTotalProducts,
-                        value: '${state.summary.totalProducts}',
-                        icon: Icons.inventory_2_outlined,
-                        color: const Color(0xFF00B894),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _KpiCard(
-                  label: loc.dashboardTransactionsLabel,
-                  value: '$transactions',
-                  icon: Icons.receipt_long_rounded,
-                  color: const Color(0xFFF59E0B),
+              if (mode == DashboardWorkspaceMode.invoiceOnly &&
+                  InvoiceSetupBanner.needsSetup(organization)) ...[
+                const SizedBox(height: 14),
+                InvoiceSetupBanner(
+                  organization: organization!,
+                  isSwahili: isSw,
                 ),
               ],
+              const SizedBox(height: 16),
+              _buildModeKpis(
+                context: context,
+                loc: loc,
+                isSw: isSw,
+                isDesktop: isDesktop,
+                revenue: revenue,
+                transactions: transactions,
+                baseCurrency: baseCurrency,
+                invoiceMetrics: invoiceMetrics,
+              ),
               const SizedBox(height: 24),
               _SectionHeader(title: loc.dashboardQuickActions),
               const SizedBox(height: 12),
-              _QuickActions(loc: loc),
+              _QuickActions(loc: loc, mode: mode),
               const SizedBox(height: 24),
-              _SectionHeader(
-                title: loc.dashboardRevenueTrend,
-                trailing: Text(
-                  _periodLabel(loc),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.resolveTextTertiary(context),
+              if (mode == DashboardWorkspaceMode.invoiceOnly) ...[
+                _SectionHeader(
+                  title:
+                      isSw ? 'Uliyotoza vs Iliyolipwa' : 'Billed vs Collected',
+                  trailing: Text(
+                    _periodLabel(loc),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.resolveTextTertiary(context),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: RevenueLineChart(dataPoints: trend),
-                ),
-              ),
-              const SizedBox(height: 24),
-              if (state.topProducts.isNotEmpty) ...[
-                _SectionHeader(title: loc.dashboardTopProducts),
                 const SizedBox(height: 12),
-                _TopProductsList(products: state.topProducts, loc: loc),
-                const SizedBox(height: 24),
-              ],
-              if (state.lowStock.isNotEmpty) ...[
-                _SectionHeader(
-                  title: loc.dashboardLowStockAlert,
-                  trailing: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.errorContainer,
-                      borderRadius: BorderRadius.circular(12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: CashflowComparisonChart(
+                      points: invoiceMetrics!.buildBilledVsCollectedPoints(
+                        selectedPeriod: selectedPeriod,
+                      ),
+                      primaryLabel: isSw ? 'Uliyotoza' : 'Billed',
+                      secondaryLabel: isSw ? 'Iliyolipwa' : 'Collected',
+                      currency: baseCurrency,
+                      emptyText: isSw
+                          ? 'Hakuna ankara katika kipindi hiki'
+                          : 'No invoices in this period yet',
+                      primaryColor: const Color(0xFF99F6E4),
+                      secondaryColor: const Color(0xFF0D9488),
                     ),
-                    child: Text(
-                      '${state.lowStock.length}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.error,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                _buildInvoiceListsSection(
+                  context: context,
+                  isSw: isSw,
+                  isDesktop: isDesktop,
+                  metrics: invoiceMetrics,
+                  invoicePrefix: invoicePrefix,
+                  baseCurrency: baseCurrency,
+                ),
+                const SizedBox(height: 32),
+              ] else if (mode == DashboardWorkspaceMode.unified) ...[
+                _SectionHeader(
+                  title: isSw
+                      ? 'Mtiririko: POS vs Malipo ya Ankara'
+                      : 'Cashflow Mix: POS vs Invoices',
+                  trailing: Text(
+                    _periodLabel(loc),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.resolveTextTertiary(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: CashflowComparisonChart(
+                      points: invoiceMetrics!.buildPosVsInvoicePoints(
+                        posTrend: trend,
+                        selectedPeriod: selectedPeriod,
+                      ),
+                      primaryLabel: isSw ? 'POS Kaunta' : 'POS Counter',
+                      secondaryLabel:
+                          isSw ? 'Ankara Zilizolipwa' : 'Invoice Paid',
+                      currency: baseCurrency,
+                      emptyText: isSw
+                          ? 'Hakuna mauzo au malipo ya ankara bado'
+                          : 'No POS sales or invoice payments yet',
+                      primaryColor: const Color(0xFF1565C0),
+                      secondaryColor: const Color(0xFF0D9488),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                _buildInvoiceListsSection(
+                  context: context,
+                  isSw: isSw,
+                  isDesktop: isDesktop,
+                  metrics: invoiceMetrics,
+                  invoicePrefix: invoicePrefix,
+                  baseCurrency: baseCurrency,
+                ),
+                const SizedBox(height: 24),
+                if (state.lowStock.isNotEmpty) ...[
+                  _SectionHeader(
+                    title: loc.dashboardLowStockAlert,
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${state.lowStock.length}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.error,
+                        ),
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  _LowStockCards(items: state.lowStock, loc: loc),
+                  const SizedBox(height: 24),
+                ],
+                if (state.topProducts.isNotEmpty) ...[
+                  _SectionHeader(title: loc.dashboardTopProducts),
+                  const SizedBox(height: 12),
+                  _TopProductsList(products: state.topProducts, loc: loc),
+                  const SizedBox(height: 24),
+                ],
+                if (state.recentActivity.isNotEmpty) ...[
+                  _SectionHeader(title: loc.dashboardRecentActivity),
+                  const SizedBox(height: 12),
+                  _ActivityFeed(items: state.recentActivity, loc: loc),
+                  const SizedBox(height: 24),
+                ],
+                const SizedBox(height: 16),
+              ] else ...[
+                _SectionHeader(
+                  title: loc.dashboardRevenueTrend,
+                  trailing: Text(
+                    _periodLabel(loc),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.resolveTextTertiary(context),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
-                _LowStockCards(items: state.lowStock, loc: loc),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: RevenueLineChart(dataPoints: trend),
+                  ),
+                ),
                 const SizedBox(height: 24),
+                if (state.topProducts.isNotEmpty) ...[
+                  _SectionHeader(title: loc.dashboardTopProducts),
+                  const SizedBox(height: 12),
+                  _TopProductsList(products: state.topProducts, loc: loc),
+                  const SizedBox(height: 24),
+                ],
+                if (state.lowStock.isNotEmpty) ...[
+                  _SectionHeader(
+                    title: loc.dashboardLowStockAlert,
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '${state.lowStock.length}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _LowStockCards(items: state.lowStock, loc: loc),
+                  const SizedBox(height: 24),
+                ],
+                if (state.recentActivity.isNotEmpty) ...[
+                  _SectionHeader(title: loc.dashboardRecentActivity),
+                  const SizedBox(height: 12),
+                  _ActivityFeed(items: state.recentActivity, loc: loc),
+                  const SizedBox(height: 24),
+                ],
+                if (state.lowStock.isEmpty && state.recentActivity.isEmpty)
+                  _EmptyDashboard(loc: loc),
+                const SizedBox(height: 32),
               ],
-              if (state.recentActivity.isNotEmpty) ...[
-                _SectionHeader(title: loc.dashboardRecentActivity),
-                const SizedBox(height: 12),
-                _ActivityFeed(items: state.recentActivity, loc: loc),
-                const SizedBox(height: 24),
-              ],
-              if (state.lowStock.isEmpty && state.recentActivity.isEmpty)
-                _EmptyDashboard(loc: loc),
-              const SizedBox(height: 32),
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildModeKpis({
+    required BuildContext context,
+    required AppLocalizations loc,
+    required bool isSw,
+    required bool isDesktop,
+    required double revenue,
+    required int transactions,
+    required String baseCurrency,
+    required InvoiceDashboardMetrics? invoiceMetrics,
+  }) {
+    if (mode == DashboardWorkspaceMode.posOnly) {
+      if (isDesktop) {
+        return Row(
+          children: [
+            Expanded(
+              child: _KpiCard(
+                label: loc.dashboardRevenueLabel,
+                value: formatMoney(revenue),
+                icon: Icons.attach_money_rounded,
+                color: const Color(0xFF1565C0),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _KpiCard(
+                label: loc.dashboardTransactionsLabel,
+                value: '$transactions',
+                icon: Icons.receipt_long_rounded,
+                color: const Color(0xFF00B894),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _KpiCard(
+                label: loc.dashboardTotalProducts,
+                value: '${state.summary.totalProducts}',
+                icon: Icons.inventory_2_outlined,
+                color: const Color(0xFFF59E0B),
+              ),
+            ),
+          ],
+        );
+      }
+      return Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _KpiCard(
+                  label: loc.dashboardRevenueLabel,
+                  value: formatMoney(revenue),
+                  icon: Icons.attach_money_rounded,
+                  color: const Color(0xFF1565C0),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _KpiCard(
+                  label: loc.dashboardTotalProducts,
+                  value: '${state.summary.totalProducts}',
+                  icon: Icons.inventory_2_outlined,
+                  color: const Color(0xFF00B894),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _KpiCard(
+            label: loc.dashboardTransactionsLabel,
+            value: '$transactions',
+            icon: Icons.receipt_long_rounded,
+            color: const Color(0xFFF59E0B),
+          ),
+        ],
+      );
+    }
+
+    final m = invoiceMetrics!;
+    final List<Widget> cards;
+    if (mode == DashboardWorkspaceMode.invoiceOnly) {
+      cards = [
+        _KpiCard(
+          label: isSw ? 'Pesa Iliyoingia (Paid)' : 'Collected (Paid)',
+          value: formatMoney(m.collectedBase, symbol: baseCurrency),
+          icon: Icons.payments_outlined,
+          color: AppColors.success,
+          onTap: () => context.push(Routes.invoices),
+        ),
+        _KpiCard(
+          label: isSw ? 'Unayodai (Unpaid)' : 'Owed to You',
+          subtitle: isSw
+              ? 'Ankara ${m.openCount} za wazi'
+              : '${m.openCount} open invoices',
+          value: formatMoney(m.unpaidBase, symbol: baseCurrency),
+          icon: Icons.hourglass_bottom_rounded,
+          color: AppColors.warning,
+          onTap: () => context.push(Routes.invoices),
+        ),
+        _KpiCard(
+          label: isSw ? 'Zilizochelewa' : 'Overdue Now',
+          subtitle: m.overdueCount > 0
+              ? (isSw
+                  ? '${m.overdueCount} zimepita muda'
+                  : '${m.overdueCount} past due')
+              : (isSw ? 'Zote ziko sawa' : 'All on schedule'),
+          value: formatMoney(m.overdueBase, symbol: baseCurrency),
+          icon: Icons.warning_amber_rounded,
+          color: m.overdueCount > 0 ? AppColors.error : AppColors.success,
+          onTap: () => context.push(Routes.invoices),
+        ),
+        _KpiCard(
+          label: isSw ? 'Jumla Uliyotoza' : 'Total Billed',
+          subtitle: isSw
+              ? '${m.billedCount} ankara • ${m.proformaCount} proforma'
+              : '${m.billedCount} invoices • ${m.proformaCount} quotes',
+          value: formatMoney(m.billedBase, symbol: baseCurrency),
+          icon: Icons.receipt_long_rounded,
+          color: const Color(0xFF0D9488),
+          onTap: () => context.push(Routes.invoices),
+        ),
+      ];
+    } else {
+      // Both POS + Invoicing
+      final totalCollected = revenue + m.collectedBase;
+      cards = [
+        _KpiCard(
+          label: isSw ? 'Jumla Pesa Iliyoingia' : 'Total Collected',
+          subtitle:
+              isSw ? 'POS + Ankara zilizolipwa' : 'POS + Invoice payments',
+          value: formatMoney(totalCollected, symbol: baseCurrency),
+          icon: Icons.account_balance_wallet_outlined,
+          color: const Color(0xFF1565C0),
+        ),
+        _KpiCard(
+          label: isSw ? 'Mauzo ya POS' : 'POS Counter Sales',
+          subtitle: isSw ? 'Miamala $transactions' : '$transactions sales',
+          value: formatMoney(revenue, symbol: baseCurrency),
+          icon: Icons.point_of_sale_rounded,
+          color: AppColors.success,
+          onTap: () => context.go('/home?tab=2'),
+        ),
+        _KpiCard(
+          label: isSw ? 'Madeni ya Ankara' : 'Invoice Owed (AR)',
+          subtitle: m.overdueCount > 0
+              ? (isSw
+                  ? '${m.openCount} wazi • ${m.overdueCount} zimechelewa'
+                  : '${m.openCount} open • ${m.overdueCount} overdue')
+              : (isSw ? '${m.openCount} ankara wazi' : '${m.openCount} open'),
+          value: formatMoney(m.unpaidBase, symbol: baseCurrency),
+          icon: Icons.hourglass_bottom_rounded,
+          color: m.overdueCount > 0 ? AppColors.error : AppColors.warning,
+          onTap: () => context.push(Routes.invoices),
+        ),
+        _KpiCard(
+          label: loc.dashboardTotalProducts,
+          subtitle: state.lowStock.isNotEmpty
+              ? (isSw
+                  ? '${state.lowStock.length} zinakaribia kwisha'
+                  : '${state.lowStock.length} low stock')
+              : null,
+          value: '${state.summary.totalProducts}',
+          icon: Icons.inventory_2_outlined,
+          color: const Color(0xFFF59E0B),
+          onTap: () => context.go('/home?tab=1'),
+        ),
+      ];
+    }
+
+    if (isDesktop) {
+      return Row(
+        children: [
+          for (var i = 0; i < cards.length; i++) ...[
+            if (i > 0) const SizedBox(width: 12),
+            Expanded(child: cards[i]),
+          ],
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: cards[0]),
+            const SizedBox(width: 10),
+            Expanded(child: cards[1]),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(child: cards[2]),
+            const SizedBox(width: 10),
+            Expanded(child: cards[3]),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInvoiceListsSection({
+    required BuildContext context,
+    required bool isSw,
+    required bool isDesktop,
+    required InvoiceDashboardMetrics metrics,
+    required String? invoicePrefix,
+    required String baseCurrency,
+  }) {
+    final followUpSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          title: isSw
+              ? 'Zinahitaji Ufuatiliaji (Zinadaiwa)'
+              : 'Needs Follow-Up (Unpaid & Overdue)',
+          trailing: TextButton(
+            onPressed: () => context.push(Routes.invoices),
+            child: Text(isSw ? 'Zote →' : 'View all →'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        InvoiceFollowUpCard(
+          invoices: metrics.followUpInvoices,
+          invoicePrefix: invoicePrefix,
+          baseCurrency: baseCurrency,
+          isSwahili: isSw,
+        ),
+      ],
+    );
+
+    final recentSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          title: isSw
+              ? 'Ankara & Proforma za Hivi Karibuni'
+              : 'Recent Invoices & Proformas',
+          trailing: TextButton(
+            onPressed: () => context.push(Routes.invoices),
+            child: Text(isSw ? 'Zote →' : 'View all →'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        RecentInvoicesCard(
+          invoices: metrics.recentInvoices,
+          invoicePrefix: invoicePrefix,
+          isSwahili: isSw,
+        ),
+      ],
+    );
+
+    if (isDesktop) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: followUpSection),
+          const SizedBox(width: 16),
+          Expanded(child: recentSection),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        followUpSection,
+        const SizedBox(height: 24),
+        recentSection,
       ],
     );
   }
@@ -335,17 +802,20 @@ class _DashboardBody extends StatelessWidget {
 
 // ── Branded Curved Canopy Header ─────────────────────────────────
 
-class _GreetingHeader extends StatelessWidget {
+class _GreetingHeader extends ConsumerWidget {
   const _GreetingHeader({
     required this.userName,
     required this.connectionQuality,
+    required this.mode,
   });
   final String userName;
   final ConnectionQuality connectionQuality;
+  final DashboardWorkspaceMode mode;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final loc = context.loc;
+    final isSw = Localizations.localeOf(context).languageCode == 'sw';
     final hour = DateTime.now().hour;
     final greeting = hour < 12
         ? loc.dashboardGreetingMorning
@@ -355,30 +825,55 @@ class _GreetingHeader extends StatelessWidget {
     final name = userName.isNotEmpty ? ', $userName' : '';
     final isOnline = connectionQuality == ConnectionQuality.online;
 
+    final List<Color> canopyColors = switch (mode) {
+      DashboardWorkspaceMode.invoiceOnly => const [
+          Color(0xFF0F766E),
+          Color(0xFF0D9488),
+          Color(0xFF14B8A6),
+        ],
+      DashboardWorkspaceMode.unified => const [
+          Color(0xFF1E3A8A),
+          Color(0xFF1565C0),
+          Color(0xFF0D9488),
+        ],
+      DashboardWorkspaceMode.posOnly => const [
+          Color(0xFF0D47A1),
+          Color(0xFF1565C0),
+          Color(0xFF1976D2),
+        ],
+    };
+
+    final String tagline = switch (mode) {
+      DashboardWorkspaceMode.invoiceOnly => isSw
+          ? 'Ankara, Proforma & Makusanyo ya Wateja'
+          : 'Invoices, Proformas & Client Collections',
+      DashboardWorkspaceMode.unified => isSw
+          ? 'Kaunta ya POS + Ankara za Biashara sehemu moja'
+          : 'Counter POS + B2B Invoices in one workspace',
+      DashboardWorkspaceMode.posOnly =>
+        'Simamia biashara yako yote sehemu moja',
+    };
+
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF0D47A1), // Deep royal blue
-            Color(0xFF1565C0), // Brand vibrant blue
-            Color(0xFF1976D2),
-          ],
+          colors: canopyColors,
         ),
-        borderRadius: BorderRadius.only(
+        borderRadius: const BorderRadius.only(
           bottomLeft: Radius.circular(32),
           bottomRight: Radius.circular(32),
         ),
         boxShadow: [
           BoxShadow(
-            color: Color(0x330D47A1),
+            color: canopyColors.first.withValues(alpha: 0.22),
             blurRadius: 18,
-            offset: Offset(0, 8),
+            offset: const Offset(0, 8),
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -415,24 +910,35 @@ class _GreetingHeader extends StatelessWidget {
                     height: 12,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: isOnline ? const Color(0xFF00E676) : AppColors.error,
+                      color:
+                          isOnline ? const Color(0xFF00E676) : AppColors.error,
                       border: Border.all(color: Colors.white, width: 2),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               // Brand Wordmark
-              const Text(
-                'JOLINX',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.2,
-                  color: Colors.white,
+              const Expanded(
+                child: Text(
+                  'JOLINX',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.2,
+                    color: Colors.white,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
+              // Subscription Tier Pill
+              const Flexible(
+                flex: 0,
+                child: _SubscriptionStatusPill(),
+              ),
+              const SizedBox(width: 8),
               // Top Right Actions
               Container(
                 decoration: BoxDecoration(
@@ -443,7 +949,7 @@ class _GreetingHeader extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
           // Greeting & User Name
           Text(
             '$greeting$name',
@@ -459,14 +965,94 @@ class _GreetingHeader extends StatelessWidget {
           const SizedBox(height: 4),
           // Brand Tagline
           Text(
-            'Simamia biashara yako yote sehemu moja',
+            tagline,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w400,
-              color: Colors.white.withValues(alpha: 0.85),
+              color: Colors.white.withValues(alpha: 0.88),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── Subscription Tier Status Pill ─────────────────────────────────
+
+class _SubscriptionStatusPill extends ConsumerWidget {
+  const _SubscriptionStatusPill();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entitlement = ref.watch(subscriptionEntitlementControllerProvider);
+    final enabledModules = ref.watch(enabledModulesProvider);
+    final hasPos = enabledModules.contains(WorkspaceModule.pos);
+    final hasInvoicing = enabledModules.contains(WorkspaceModule.invoicing);
+    final isSw = Localizations.localeOf(context).languageCode == 'sw';
+
+    String label;
+    IconData icon;
+    Color bg;
+    Color fg;
+
+    if (entitlement == null || entitlement.isTrial) {
+      final days = entitlement != null
+          ? entitlement.trialEndsAt.difference(DateTime.now()).inDays
+          : 14;
+      final effectiveDays = days < 0 ? 0 : days;
+      label = isSw ? 'Trial ($effectiveDays siku)' : 'Trial ($effectiveDays d)';
+      icon = Icons.stars_rounded;
+      bg = const Color(0xFFF59E0B).withValues(alpha: 0.25);
+      fg = const Color(0xFFFDE68A);
+    } else if (entitlement.isActive) {
+      if (hasInvoicing && !hasPos) {
+        label = isSw ? 'Ankara Pekee' : 'Invoice Pro';
+        icon = Icons.receipt_long_rounded;
+        bg = const Color(0xFF0D9488).withValues(alpha: 0.35);
+        fg = const Color(0xFF99F6E4);
+      } else {
+        label = isSw ? 'Pro Imelipiwa' : 'Pro Active';
+        icon = Icons.verified_rounded;
+        bg = const Color(0xFF10B981).withValues(alpha: 0.25);
+        fg = const Color(0xFFA7F3D0);
+      }
+    } else {
+      label = isSw ? 'Kifurushi cha Bure' : 'Free Backstop';
+      icon = Icons.shield_outlined;
+      bg = Colors.white.withValues(alpha: 0.15);
+      fg = Colors.white;
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => context.push(Routes.billing),
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: fg.withValues(alpha: 0.4), width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: fg),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -535,79 +1121,105 @@ class _KpiCard extends StatelessWidget {
     required this.value,
     required this.icon,
     required this.color,
+    this.subtitle,
+    this.onTap,
   });
 
   final String label;
   final String value;
   final IconData icon;
   final Color color;
+  final String? subtitle;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.resolveCardBackground(context) : Colors.white,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.resolveOutline(context).withValues(alpha: 0.35),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                alignment: Alignment.center,
-                child: Icon(icon, color: color, size: 18),
-              ),
-              const Spacer(),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: AppColors.resolveTextTertiary(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            color: isDark
+                ? AppColors.resolveCardBackground(context)
+                : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.resolveOutline(context).withValues(alpha: 0.35),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: AppColors.resolveTextPrimary(context),
-              letterSpacing: -0.4,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, color: color, size: 18),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: AppColors.resolveTextTertiary(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.resolveTextPrimary(context),
+                  letterSpacing: -0.4,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.resolveTextSecondary(context),
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.resolveTextTertiary(context),
+                    fontWeight: FontWeight.w500,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.resolveTextSecondary(context),
-              fontWeight: FontWeight.w500,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -624,16 +1236,22 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: AppColors.resolveTextPrimary(context),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.resolveTextPrimary(context),
+            ),
           ),
         ),
-        const Spacer(),
-        if (trailing != null) trailing!,
+        if (trailing != null) ...[
+          const SizedBox(width: 8),
+          trailing!,
+        ],
       ],
     );
   }
@@ -641,38 +1259,95 @@ class _SectionHeader extends StatelessWidget {
 
 // ── Quick Actions ────────────────────────────────────────────────
 
-class _QuickActions extends StatelessWidget {
-  const _QuickActions({required this.loc});
+class _QuickActions extends ConsumerWidget {
+  const _QuickActions({required this.loc, required this.mode});
   final AppLocalizations loc;
+  final DashboardWorkspaceMode mode;
 
   @override
-  Widget build(BuildContext context) {
-    final actions = [
-      _ActionData(
-        Icons.point_of_sale_rounded,
-        loc.dashboardSellNow,
-        const Color(0xFF1565C0), // Blue
-        () => context.push('/pos'),
-      ),
-      _ActionData(
-        Icons.person_add_alt_1_rounded,
-        loc.dashboardAddCustomer,
-        const Color(0xFF00B894), // Teal
-        () => context.push('/customers/new'),
-      ),
-      _ActionData(
-        Icons.receipt_long_rounded,
-        loc.dashboardAddExpense,
-        const Color(0xFFF59E0B), // Amber
-        () => context.push('/expenses/new'),
-      ),
-      _ActionData(
-        Icons.inventory_2_rounded,
-        loc.dashboardViewStock,
-        const Color(0xFF6C5CE7), // Purple
-        () => context.go('/home?tab=1'),
-      ),
-    ];
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isSw = Localizations.localeOf(context).languageCode == 'sw';
+
+    final actions = switch (mode) {
+      DashboardWorkspaceMode.invoiceOnly => <_ActionData>[
+          _ActionData(
+            Icons.post_add_rounded,
+            isSw ? 'Ankara Mpya' : 'New Invoice',
+            const Color(0xFF0D9488),
+            () => context.push(Routes.invoiceNew),
+          ),
+          _ActionData(
+            Icons.receipt_long_outlined,
+            isSw ? 'Orodha ya Ankara' : 'All Invoices',
+            const Color(0xFF6366F1),
+            () => context.push(Routes.invoices),
+          ),
+          _ActionData(
+            Icons.person_add_alt_1_rounded,
+            loc.dashboardAddCustomer,
+            const Color(0xFF00B894),
+            () => context.push('/customers/new'),
+          ),
+          _ActionData(
+            Icons.account_balance_wallet_outlined,
+            loc.dashboardAddExpense,
+            const Color(0xFFF59E0B),
+            () => context.push('/expenses/new'),
+          ),
+        ],
+      DashboardWorkspaceMode.posOnly => <_ActionData>[
+          _ActionData(
+            Icons.point_of_sale_rounded,
+            loc.dashboardSellNow,
+            const Color(0xFF1565C0),
+            () => context.push(Routes.pos),
+          ),
+          _ActionData(
+            Icons.person_add_alt_1_rounded,
+            loc.dashboardAddCustomer,
+            const Color(0xFF00B894),
+            () => context.push('/customers/new'),
+          ),
+          _ActionData(
+            Icons.receipt_long_rounded,
+            loc.dashboardAddExpense,
+            const Color(0xFFF59E0B),
+            () => context.push('/expenses/new'),
+          ),
+          _ActionData(
+            Icons.inventory_2_rounded,
+            loc.dashboardViewStock,
+            const Color(0xFF6C5CE7),
+            () => context.go('/home?tab=1'),
+          ),
+        ],
+      DashboardWorkspaceMode.unified => <_ActionData>[
+          _ActionData(
+            Icons.point_of_sale_rounded,
+            loc.dashboardSellNow,
+            const Color(0xFF1565C0),
+            () => context.push(Routes.pos),
+          ),
+          _ActionData(
+            Icons.post_add_rounded,
+            isSw ? 'Ankara Mpya' : 'New Invoice',
+            const Color(0xFF0D9488),
+            () => context.push(Routes.invoiceNew),
+          ),
+          _ActionData(
+            Icons.person_add_alt_1_rounded,
+            loc.dashboardAddCustomer,
+            const Color(0xFF00B894),
+            () => context.push('/customers/new'),
+          ),
+          _ActionData(
+            Icons.receipt_long_rounded,
+            loc.dashboardAddExpense,
+            const Color(0xFFF59E0B),
+            () => context.push('/expenses/new'),
+          ),
+        ],
+    };
 
     return Row(
       children: List.generate(actions.length, (i) {
@@ -874,8 +1549,7 @@ class _LowStockCards extends StatelessWidget {
     return Column(
       children: items.map((item) {
         final name = item['productName'] ?? item['name'] ?? '';
-        final qty =
-            (item['onHand'] ?? item['quantity'] ?? 0).toDouble();
+        final qty = (item['onHand'] ?? item['quantity'] ?? 0).toDouble();
         final stockLevel = qty <= 0 ? 0.0 : (qty / 10).clamp(0.0, 1.0);
 
         final color = qty <= 0
@@ -989,7 +1663,10 @@ class _ActivityFeed extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6),
+            color: Theme.of(context)
+                .colorScheme
+                .outlineVariant
+                .withValues(alpha: 0.6),
           ),
         ),
         child: Padding(
@@ -1012,7 +1689,10 @@ class _ActivityFeed extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6),
+          color: Theme.of(context)
+              .colorScheme
+              .outlineVariant
+              .withValues(alpha: 0.6),
         ),
       ),
       child: Column(
@@ -1023,7 +1703,10 @@ class _ActivityFeed extends StatelessWidget {
               Divider(
                 height: 1,
                 indent: 56,
-                color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
+                color: Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withValues(alpha: 0.4),
               ),
           ],
         ],
@@ -1049,8 +1732,10 @@ class _ActivityTile extends StatelessWidget {
 
     final iconData = _iconForEntityType(entityType);
     final color = _colorForEntityType(entityType, action, status);
-    final timeAgo = _relativeTime(occurredAt, Localizations.localeOf(context).languageCode);
-    final description = _friendlyDescription(action, entityType, entityName, context);
+    final timeAgo =
+        _relativeTime(occurredAt, Localizations.localeOf(context).languageCode);
+    final description =
+        _friendlyDescription(action, entityType, entityName, context);
 
     return ListTile(
       leading: Container(
@@ -1138,7 +1823,9 @@ class _ActivityTile extends StatelessWidget {
   }
 
   Color _colorForEntityType(String entityType, String action, String? status) {
-    if (status == 'Voided' || action.contains('delete') || action.contains('remove')) {
+    if (status == 'Voided' ||
+        action.contains('delete') ||
+        action.contains('remove')) {
       return AppColors.error;
     }
     switch (entityType.toLowerCase()) {
@@ -1159,9 +1846,12 @@ class _ActivityTile extends StatelessWidget {
     }
   }
 
-  String _friendlyDescription(
-      String action, String entityType, String? entityName, BuildContext context) {
-    final isSw = Localizations.localeOf(context).languageCode.toLowerCase().startsWith('sw');
+  String _friendlyDescription(String action, String entityType,
+      String? entityName, BuildContext context) {
+    final isSw = Localizations.localeOf(context)
+        .languageCode
+        .toLowerCase()
+        .startsWith('sw');
     switch (entityType.toLowerCase()) {
       case 'sale':
         return entityName != null && entityName.isNotEmpty

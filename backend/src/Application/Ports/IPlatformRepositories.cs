@@ -1,3 +1,4 @@
+using BusinessOS.Application.Features.Common;
 using BusinessOS.Domain.Accounting;
 using BusinessOS.Domain.Audit;
 using BusinessOS.Domain.Billing;
@@ -824,6 +825,8 @@ public interface ICustomerInvoiceRepository
         Guid tenantId, Guid id, CancellationToken cancellationToken = default);
     Task<CustomerInvoice?> GetByNumberAsync(
         Guid tenantId, string number, CancellationToken cancellationToken = default);
+    Task<CustomerInvoice?> GetByVerificationTokenAsync(
+        string token, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<CustomerInvoice>> ListAsync(
         Guid tenantId, int page, int pageSize, CustomerInvoiceListFilter filter,
         CancellationToken cancellationToken = default);
@@ -833,6 +836,47 @@ public interface ICustomerInvoiceRepository
         Guid tenantId, DateTime date, CancellationToken cancellationToken = default);
     Task AddAsync(CustomerInvoice invoice, CancellationToken cancellationToken = default);
     Task UpdateAsync(CustomerInvoice invoice, CancellationToken cancellationToken = default);
+}
+
+public sealed record DeliveryNoteListFilter(
+    DeliveryNoteStatus? Status,
+    Guid? InvoiceId,
+    string? Search);
+
+public interface IDeliveryNoteRepository
+{
+    Task<DeliveryNote?> GetByIdAsync(
+        Guid tenantId, Guid id, CancellationToken cancellationToken = default);
+    Task<DeliveryNote?> GetByNumberAsync(
+        Guid tenantId, string number, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DeliveryNote>> ListAsync(
+        Guid tenantId, int page, int pageSize, DeliveryNoteListFilter filter,
+        CancellationToken cancellationToken = default);
+    Task<int> CountAsync(
+        Guid tenantId, DeliveryNoteListFilter filter, CancellationToken cancellationToken = default);
+    Task<string> AllocateNumberAsync(
+        Guid tenantId, DateTime date, CancellationToken cancellationToken = default);
+    Task AddAsync(DeliveryNote deliveryNote, CancellationToken cancellationToken = default);
+    Task UpdateAsync(DeliveryNote deliveryNote, CancellationToken cancellationToken = default);
+}
+
+public interface IDocumentTemplateRepository
+{
+    Task<DocumentTemplate?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<DocumentTemplate?> GetDefaultAsync(DocumentType type, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<DocumentTemplate>> ListActiveAsync(DocumentType? type = null, CancellationToken cancellationToken = default);
+    Task AddAsync(DocumentTemplate template, CancellationToken cancellationToken = default);
+    Task UpdateAsync(DocumentTemplate template, CancellationToken cancellationToken = default);
+}
+
+public interface ITenantDocumentConfigurationRepository
+{
+    Task<TenantDocumentConfiguration?> GetAsync(
+        Guid tenantId, DocumentType type, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TenantDocumentConfiguration>> ListAsync(
+        Guid tenantId, CancellationToken cancellationToken = default);
+    Task AddAsync(TenantDocumentConfiguration config, CancellationToken cancellationToken = default);
+    Task UpdateAsync(TenantDocumentConfiguration config, CancellationToken cancellationToken = default);
 }
 
 public sealed record NotificationListFilter(
@@ -880,3 +924,63 @@ public interface INotificationPreferenceRepository
     Task<NotificationPreference?> GetByTenantAndUserAsync(Guid tenantId, Guid? userId, CancellationToken cancellationToken = default);
     Task UpsertAsync(NotificationPreference preference, CancellationToken cancellationToken = default);
 }
+
+public interface IPlatformOperatorRepository
+{
+    Task<PlatformOperator?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PlatformOperator>> ListAllAsync(CancellationToken cancellationToken = default);
+    Task AddAsync(PlatformOperator op, CancellationToken cancellationToken = default);
+    Task UpdateAsync(PlatformOperator op, CancellationToken cancellationToken = default);
+    Task RemoveAsync(PlatformOperator op, CancellationToken cancellationToken = default);
+}
+
+public interface IFleetAdminRepository
+{
+    Task<FleetSummaryDto> GetFleetSummaryAsync(CancellationToken cancellationToken = default);
+    Task<PagedResult<TenantAdminSummaryDto>> ListTenantsAsync(string? search, string? status, string? health, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<TenantAdminDetailDto?> GetTenantDetailAsync(Guid tenantId, CancellationToken cancellationToken = default);
+    Task<Tenant?> GetTenantByIdAsync(Guid tenantId, CancellationToken cancellationToken = default);
+    Task<User?> GetPrimaryOwnerAsync(Guid tenantId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<TenantUserAdminDto>> ListTenantUsersAsync(Guid tenantId, CancellationToken cancellationToken = default);
+    Task<User?> GetTenantUserByIdAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default);
+    Task UpdateUserAsync(User user, CancellationToken cancellationToken = default);
+    Task<int> RevokeAllUserRefreshTokensAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default);
+    Task UpdateTenantAsync(Tenant tenant, CancellationToken cancellationToken = default);
+    Task<PagedResult<PlatformAuditLogDto>> ListPlatformAuditLogsAsync(Guid? tenantId, string? search, int page, int pageSize, CancellationToken cancellationToken = default);
+}
+
+public interface IOmniTenantCatalogRepository
+{
+    Task<PagedResult<OmniProductDto>> ListTenantProductsAsync(Guid tenantId, string? search, bool lowStockOnly, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<Product?> GetProductByIdAsync(Guid tenantId, Guid productId, CancellationToken cancellationToken = default);
+    Task<OmniProductDto?> UpdateProductAsync(Guid tenantId, Guid productId, string name, string? barcode, decimal buyingPrice, decimal sellingPrice, string? category, bool isActive, CancellationToken cancellationToken = default);
+    Task AdjustProductStockAsync(Guid tenantId, Guid productId, decimal newStockQuantity, string reason, Guid? operatorUserId, CancellationToken cancellationToken = default);
+    Task SeedStarterCatalogAsync(Guid tenantId, string templateType, Guid? operatorUserId, CancellationToken cancellationToken = default);
+    Task<BulkImportResultDto> BulkImportProductsAsync(Guid tenantId, IReadOnlyList<BulkImportProductItemDto> items, Guid? operatorUserId, CancellationToken cancellationToken = default);
+}
+
+public interface IOmniTenantSalesRepository
+{
+    Task<PagedResult<OmniSaleSummaryDto>> ListTenantSalesAsync(Guid tenantId, string? search, DateTime? startDate, DateTime? endDate, Guid? cashierId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<OmniSaleDetailDto?> GetTenantSaleDetailAsync(Guid tenantId, Guid saleId, CancellationToken cancellationToken = default);
+    Task<Sale?> GetSaleByIdAsync(Guid tenantId, Guid saleId, CancellationToken cancellationToken = default);
+    Task VoidSaleAsync(Sale sale, string reason, Guid? operatorUserId, CancellationToken cancellationToken = default);
+    Task<PagedResult<OmniCashSessionDto>> ListTenantCashSessionsAsync(Guid tenantId, int page, int pageSize, CancellationToken cancellationToken = default);
+}
+
+public interface IOmniTenantInvoicesRepository
+{
+    Task<PagedResult<OmniInvoiceSummaryDto>> ListTenantInvoicesAsync(Guid tenantId, string? search, string? status, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<CustomerInvoice?> GetInvoiceByIdAsync(Guid tenantId, Guid invoiceId, CancellationToken cancellationToken = default);
+    Task UpdateInvoiceStatusAsync(CustomerInvoice invoice, CustomerInvoiceStatus newStatus, CancellationToken cancellationToken = default);
+}
+
+public interface IPlatformTeamRepository
+{
+    Task<IReadOnlyList<PlatformOperatorDto>> ListPlatformOperatorsAsync(CancellationToken cancellationToken = default);
+    Task<User?> FindUserByEmailAsync(string email, CancellationToken cancellationToken = default);
+    Task AssignPlatformRoleAsync(Guid userId, PlatformRoleType role, CancellationToken cancellationToken = default);
+    Task RevokePlatformRoleAsync(Guid operatorId, CancellationToken cancellationToken = default);
+}
+
+

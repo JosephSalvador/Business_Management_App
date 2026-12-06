@@ -1156,5 +1156,102 @@
   "billingInvoiceReference": "Kumbukumbu ya malipo",
   "billingInvoicePaidAt": "Imelipwa tarehe",
   "billingPriceLocked": "Bei ya uuzaji (inahitaji kuendeshwa)",
-  "billingPriceLockedMessage": "Endelea mpango wako ili kuweka bei za uuzaji na rejareja."
+  "dismiss": "Funga",
+  "productFormPriceOptional": "Bei ya kuuza (Si lazima)",
+  "productFormPriceOptionalHint": "Acha wazi au 0 kuweka bei wakati wa kuuza POS",
+  "posOpenPriceBadge": "Weka Bei",
+  "posEnterPriceTitle": "Weka Bei ya {name}",
+  "@posEnterPriceTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "posEnterPriceSubmit": "Weka Kwenye Kikapu",
+  "barcodeScannerTitle": "Skana Barcode",
+  "barcodeScannerPrompt": "Elekeza kamera kwenye barcode au QR kodi",
+  "barcodeScanContinuous": "Hali ya Kuendelea",
+  "barcodeScanSingle": "Scan Moja",
+  "barcodeTorchOn": "Washa Tochi",
+  "barcodeTorchOff": "Zima Tochi",
+  "barcodeGenerate": "Tengeneza Barcode",
+  "barcodeGenerateCode128": "Code 128 (Herufi na Namba)",
+  "barcodeGenerateEan13": "EAN-13 (Kawaida ya Mauzo)",
+  "barcodeSymbology": "Aina ya Barcode",
+  "barcodeCustomPrefix": "Kiambishi cha Mwanzo",
+  "barcodeSettingsTitle": "Barcode na Lebo",
+  "barcodeSettingsSubtitle": "Weka mtindo wa barcode na vipimo vya lebo",
+  "barcodePrintLabel": "Chapa Lebo",
+  "barcodePrintLabels": "Chapa Lebo",
+  "barcodeLabelSize": "Ukubwa wa Lebo",
+  "barcodeLabelWidth": "Upana (mm)",
+  "barcodeLabelHeight": "Kimo (mm)",
+  "barcodeLabelQuantity": "Idadi ya Nakala",
+  "barcodeLabelPrintBluetooth": "Chapa kupitia Bluetooth",
+  "barcodeLabelPrintPdf": "Chapa / Tuma PDF",
+  "barcodeLabelCustomSize": "Ukubwa Maalum (mm)",
+  "barcodeDigitalStockroomTitle": "Tafuta Mahali pa Stock",
+  "barcodeAisleBin": "Uchochoro / Rafu / Boksi",
+  "barcodeAisleBinHint": "mf. Rafu 3, Boksi B-12",
+  "barcodeLocation": "Mahali",
+  "barcodeMultiBranchStock": "Stock Katika Matawi Yote",
+  "barcodeFastMover": "Inayotoka Haraka",
+  "barcodeLowStockWarning": "Tahadhari ya Stock Ndogo",
+  "barcodeScanProduct": "Skana Barcode",
+  "barcodeNotFound": "Bidhaa haikupatikana kwa barcode: {code}",
+  "@barcodeNotFound": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "barcodeItemAdded": "{name} imeongezwa kwenye kikapu",
+  "@barcodeItemAdded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "invoiceGenerateDeliveryNote": "Toa Delivery Note",
+  "invoiceDeliveryNoteSubtitle": "Tengeneza waraka rasmi wa kusafirisha bidhaa kwa mteja",
+  "deliveryNoteDriver": "Jina la Dereva / Msafirishaji",
+  "deliveryNoteDriverHint": "mf. John Mwita",
+  "deliveryNoteVehicle": "Namba ya Gari / Chombo",
+  "deliveryNoteVehicleHint": "mf. T 123 ABC",
+  "deliveryNoteDestination": "Eneo la Kushusha / Kufikisha",
+  "deliveryNoteDestinationHint": "mf. Soko la Kariakoo, Mtaa wa 4",
+  "deliveryNoteItemsToDeliver": "Bidhaa za Kusafirisha",
+  "deliveryNoteConfirmCreate": "Tengeneza & Chapisha Delivery Note",
+  "deliveryNoteSuccess": "Delivery Note imetengenezwa kikamilifu",
+  "deliveryNoteQuantity": "Idadi",
+  "invoicePrefix": "Kiambishi cha Namba ya Ankara",
+  "invoicePrefixHint": "mf. INV au herufi za biashara yako",
+  "invoicePrefixSubtitle": "Badilisha herufi zinazotangulia namba ya ankara (mf. INV-2026-0001)",
+  "invoicePrefixStandard": "Kawaida (INV)",
+  "invoicePrefixCustomer": "Ankara ya Mteja (CINV)",
+  "invoicePrefixCustom": "Herufi Maalum",
+  "invoiceCurrency": "Sarafu",
+  "invoiceExchangeRate": "Kiwango cha kubadili",
+  "invoiceRateHelper": "1 {invoiceCurrency} = ? {baseCurrency}",
+  "@invoiceRateHelper": {
+    "placeholders": {
+      "invoiceCurrency": { "type": "String" },
+      "baseCurrency": { "type": "String" }
+    }
+  },
+  "invoiceConvertedFromBase": "Msingi: {baseAmount}",
+  "@invoiceConvertedFromBase": {
+    "placeholders": {
+      "baseAmount": { "type": "String" }
+    }
+  },
+  "invoiceBaseEquivalent": "≈ {baseAmount}",
+  "@invoiceBaseEquivalent": {
+    "placeholders": {
+      "baseAmount": { "type": "String" }
+    }
+  }
 }

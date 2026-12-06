@@ -11,9 +11,12 @@ import '../../../../shared/design_system/app_colors.dart';
 import '../../../../shared/design_system/responsive.dart';
 import '../../../dashboard/presentation/pages/dashboard_page.dart';
 import '../../../capabilities/domain/capabilities.dart';
+import '../../../customers/presentation/pages/customers_page.dart';
+import '../../../invoices/application/invoices_controller.dart';
 import '../../../products/presentation/pages/products_page.dart';
 import '../../../reports/presentation/pages/reports_page.dart';
 import '../../../sales/presentation/pages/pos_page.dart';
+import '../../../invoices/presentation/pages/invoices_page.dart';
 import '../../../onboarding/application/workspace_controller.dart';
 import '../../application/auth_controller.dart';
 import '../../../../core/platform/ios_install_prompt_banner.dart';
@@ -35,20 +38,38 @@ class HomePage extends ConsumerStatefulWidget {
 }
 
 class _HomePageState extends ConsumerState<HomePage> {
-  late int _tab = widget.initialTab.clamp(0, 4);
-  late final Set<int> _visitedTabs = {widget.initialTab.clamp(0, 4)};
+  late int _tab = widget.initialTab.clamp(0, 5);
+  late final Set<int> _visitedTabs = {widget.initialTab.clamp(0, 5)};
 
   void _onTabChanged(int i) {
     setState(() {
       _tab = i;
       _visitedTabs.add(i);
     });
+    final enabledModules = ref.read(enabledModulesProvider);
+    final hasPos = enabledModules.contains(WorkspaceModule.pos);
+    final hasInvoicing = enabledModules.contains(WorkspaceModule.invoicing);
+    final isInvoiceOnly = hasInvoicing && !hasPos;
+
     if (i == 0) {
       ref.read(dashboardControllerProvider.notifier).refresh();
+      if (hasInvoicing) {
+        ref.read(invoicesControllerProvider.notifier).load(silent: true);
+      }
     } else if (i == 1) {
-      ref.read(productsControllerProvider.notifier).load();
+      if (isInvoiceOnly) {
+        ref.read(customersControllerProvider.notifier).load();
+      } else {
+        ref.read(productsControllerProvider.notifier).load();
+      }
     } else if (i == 2) {
-      ref.read(posCatalogControllerProvider.notifier).load();
+      if (isInvoiceOnly) {
+        ref.read(invoicesControllerProvider.notifier).load();
+      } else {
+        ref.read(posCatalogControllerProvider.notifier).load();
+      }
+    } else if (i == 3 && hasPos && hasInvoicing) {
+      ref.read(invoicesControllerProvider.notifier).load();
     }
   }
 
@@ -106,7 +127,7 @@ class _HomePageState extends ConsumerState<HomePage> {
   void didUpdateWidget(HomePage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialTab != widget.initialTab) {
-      _onTabChanged(widget.initialTab.clamp(0, 4));
+      _onTabChanged(widget.initialTab.clamp(0, 5));
     }
   }
 
@@ -114,6 +135,11 @@ class _HomePageState extends ConsumerState<HomePage> {
     icon: Icons.dashboard_outlined,
     selectedIcon: Icons.dashboard,
     labelKey: 'navDashboard',
+  );
+  static const _customersDest = _NavDest(
+    icon: Icons.people_outline,
+    selectedIcon: Icons.people,
+    labelKey: 'navCustomers',
   );
   static const _productsDest = _NavDest(
     icon: Icons.inventory_2_outlined,
@@ -127,6 +153,12 @@ class _HomePageState extends ConsumerState<HomePage> {
     labelKey: 'navPOS',
     module: WorkspaceModule.pos,
   );
+  static const _invoicesDest = _NavDest(
+    icon: Icons.receipt_long_outlined,
+    selectedIcon: Icons.receipt_long,
+    labelKey: 'navInvoices',
+    module: WorkspaceModule.invoicing,
+  );
   static const _reportsDest = _NavDest(
     icon: Icons.bar_chart_outlined,
     selectedIcon: Icons.bar_chart,
@@ -138,14 +170,6 @@ class _HomePageState extends ConsumerState<HomePage> {
     selectedIcon: Icons.more_horiz,
     labelKey: 'navMore',
   );
-
-  static const _destinations = [
-    _dashboardDest,
-    _productsDest,
-    _posDest,
-    _reportsDest,
-    _moreDest,
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -161,46 +185,150 @@ class _HomePageState extends ConsumerState<HomePage> {
     final canManageBilling =
         session?.user.hasPermission('Billing.Manage') ?? false;
 
-    final pages = [
-      _visitedTabs.contains(0) ? const DashboardPage() : const SizedBox.shrink(),
-      _visitedTabs.contains(1)
-          ? (_isDestEnabled(_productsDest, enabledModules)
-              ? const ProductsPage()
-              : const _LockedModulePlaceholder())
-          : const SizedBox.shrink(),
-      _visitedTabs.contains(2)
-          ? (_isDestEnabled(_posDest, enabledModules)
-              ? const PosPage()
-              : const _LockedModulePlaceholder())
-          : const SizedBox.shrink(),
-      _visitedTabs.contains(3)
-          ? (_isDestEnabled(_reportsDest, enabledModules)
-              ? const ReportsPage()
-              : const _LockedModulePlaceholder())
-          : const SizedBox.shrink(),
-      _visitedTabs.contains(4)
-          ? _MoreTab(
-              businessName: business,
-              email: session?.user.email,
-              isOwner: session?.user.hasPermission('Users.Create') ?? false,
-              canViewBilling: session?.user.hasPermission('Billing.View') ?? false,
-              canManageBilling: canManageBilling,
-              enabledModules: enabledModules,
-              capabilitiesAreStale: capabilities.isStale,
-              isInDebt: entitlement?.isInDebt ?? false,
-              onNavigateToTab: _onTabChanged,
-            )
-          : const SizedBox.shrink(),
-    ];
+    final hasPos = enabledModules.contains(WorkspaceModule.pos);
+    final hasInvoicing = enabledModules.contains(WorkspaceModule.invoicing);
+    final isInvoiceOnly = hasInvoicing && !hasPos;
+    final hasBoth = hasInvoicing && hasPos;
+
+    final List<_NavDest> destinations;
+    final List<Widget> pages;
+
+    final morePage = _MoreTab(
+      businessName: business,
+      email: session?.user.email,
+      isOwner: session?.user.hasPermission('Users.Create') ?? false,
+      canViewBilling: session?.user.hasPermission('Billing.View') ?? false,
+      canManageBilling: canManageBilling,
+      enabledModules: enabledModules,
+      capabilitiesAreStale: capabilities.isStale,
+      isInDebt: entitlement?.isInDebt ?? false,
+      onNavigateToTab: _onTabChanged,
+    );
+
+    if (isInvoiceOnly) {
+      destinations = [
+        _dashboardDest,
+        _customersDest,
+        _invoicesDest,
+        _reportsDest,
+        _moreDest,
+      ];
+      pages = [
+        _visitedTabs.contains(0)
+            ? const DashboardPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(1)
+            ? const CustomersPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(2)
+            ? const InvoicesPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(3)
+            ? (_isDestEnabled(_reportsDest, enabledModules)
+                ? const ReportsPage()
+                : const _LockedModulePlaceholder(
+                    module: WorkspaceModule.reports))
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(4) ? morePage : const SizedBox.shrink(),
+      ];
+    } else if (hasBoth && isDesktop) {
+      destinations = [
+        _dashboardDest,
+        _productsDest,
+        _posDest,
+        _invoicesDest,
+        _reportsDest,
+        _moreDest,
+      ];
+      pages = [
+        _visitedTabs.contains(0)
+            ? const DashboardPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(1)
+            ? (_isDestEnabled(_productsDest, enabledModules)
+                ? const ProductsPage()
+                : const _LockedModulePlaceholder(
+                    module: WorkspaceModule.inventory))
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(2) ? const PosPage() : const SizedBox.shrink(),
+        _visitedTabs.contains(3)
+            ? const InvoicesPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(4)
+            ? (_isDestEnabled(_reportsDest, enabledModules)
+                ? const ReportsPage()
+                : const _LockedModulePlaceholder(
+                    module: WorkspaceModule.reports))
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(5) ? morePage : const SizedBox.shrink(),
+      ];
+    } else if (hasBoth) {
+      destinations = [
+        _dashboardDest,
+        _productsDest,
+        _posDest,
+        _invoicesDest,
+        _moreDest,
+      ];
+      pages = [
+        _visitedTabs.contains(0)
+            ? const DashboardPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(1)
+            ? (_isDestEnabled(_productsDest, enabledModules)
+                ? const ProductsPage()
+                : const _LockedModulePlaceholder(
+                    module: WorkspaceModule.inventory))
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(2) ? const PosPage() : const SizedBox.shrink(),
+        _visitedTabs.contains(3)
+            ? const InvoicesPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(4) ? morePage : const SizedBox.shrink(),
+      ];
+    } else {
+      destinations = [
+        _dashboardDest,
+        _productsDest,
+        _posDest,
+        _reportsDest,
+        _moreDest,
+      ];
+      pages = [
+        _visitedTabs.contains(0)
+            ? const DashboardPage()
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(1)
+            ? (_isDestEnabled(_productsDest, enabledModules)
+                ? const ProductsPage()
+                : const _LockedModulePlaceholder(
+                    module: WorkspaceModule.inventory))
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(2)
+            ? (_isDestEnabled(_posDest, enabledModules)
+                ? const PosPage()
+                : const _LockedModulePlaceholder(module: WorkspaceModule.pos))
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(3)
+            ? (_isDestEnabled(_reportsDest, enabledModules)
+                ? const ReportsPage()
+                : const _LockedModulePlaceholder(
+                    module: WorkspaceModule.reports))
+            : const SizedBox.shrink(),
+        _visitedTabs.contains(4) ? morePage : const SizedBox.shrink(),
+      ];
+    }
+
+    final safeTab = _tab.clamp(0, pages.length - 1);
 
     if (isDesktop) {
       return WaveBackground(
         child: _DesktopShell(
-          tab: _tab,
+          tab: safeTab,
           onTabChanged: _onTabChanged,
           onLockedDest: (d) => _onLockedModule(context, d, canManageBilling),
           isEnabled: (d) => _isDestEnabled(d, enabledModules),
-          destinations: _destinations,
+          destinations: destinations,
           pages: pages,
         ),
       );
@@ -208,11 +336,12 @@ class _HomePageState extends ConsumerState<HomePage> {
 
     return WaveBackground(
       child: _MobileShell(
-        tab: _tab,
+        tab: safeTab,
         onTabChanged: _onTabChanged,
         onLockedDest: (d) => _onLockedModule(context, d, canManageBilling),
         isEnabled: (d) => _isDestEnabled(d, enabledModules),
-        destinations: _destinations,
+        isInvoiceOnly: isInvoiceOnly,
+        destinations: destinations,
         pages: pages,
       ),
     );
@@ -246,6 +375,7 @@ class _MobileShell extends StatelessWidget {
     required this.onTabChanged,
     required this.onLockedDest,
     required this.isEnabled,
+    required this.isInvoiceOnly,
     required this.destinations,
     required this.pages,
   });
@@ -254,6 +384,7 @@ class _MobileShell extends StatelessWidget {
   final ValueChanged<int> onTabChanged;
   final ValueChanged<_NavDest> onLockedDest;
   final bool Function(_NavDest dest) isEnabled;
+  final bool isInvoiceOnly;
   final List<_NavDest> destinations;
   final List<Widget> pages;
 
@@ -307,17 +438,24 @@ class _MobileShell extends StatelessWidget {
                           height: 48,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: const LinearGradient(
+                            gradient: LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
-                              colors: [
-                                Color(0xFF1976D2),
-                                Color(0xFF0D47A1),
-                              ],
+                              colors: isInvoiceOnly
+                                  ? const [
+                                      Color(0xFF14B8A6),
+                                      Color(0xFF0F766E),
+                                    ]
+                                  : const [
+                                      Color(0xFF1976D2),
+                                      Color(0xFF0D47A1),
+                                    ],
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF0D47A1)
+                                color: (isInvoiceOnly
+                                        ? const Color(0xFF0F766E)
+                                        : const Color(0xFF0D47A1))
                                     .withValues(alpha: 0.35),
                                 blurRadius: 10,
                                 offset: const Offset(0, 4),
@@ -427,7 +565,10 @@ class _DesktopShell extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.3),
                       blurRadius: 12,
                       offset: const Offset(0, 4),
                     ),
@@ -481,8 +622,10 @@ class _DesktopShell extends StatelessWidget {
 String _label(AppLocalizations loc, String key) {
   return switch (key) {
     'navDashboard' => loc.navDashboard,
+    'navCustomers' => loc.navCustomers,
     'navProducts' => loc.navProducts,
     'navPOS' => loc.navPOS,
+    'navInvoices' => loc.invoicesTitle,
     'navReports' => loc.navReports,
     'navMore' => loc.navMore,
     _ => key,
@@ -547,23 +690,36 @@ class _NavIcon extends StatelessWidget {
 }
 
 class _LockedModulePlaceholder extends StatelessWidget {
-  const _LockedModulePlaceholder();
+  const _LockedModulePlaceholder({this.module});
+
+  final WorkspaceModule? module;
 
   @override
   Widget build(BuildContext context) {
     final loc = context.loc;
+    final isSw = Localizations.localeOf(context).languageCode == 'sw';
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.lock_outline, size: 40, color: AppColors.warning),
-            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.lock_outline,
+                  size: 44, color: AppColors.warning),
+            ),
+            const SizedBox(height: 20),
             Text(
               loc.moduleLockedTitle,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -572,6 +728,22 @@ class _LockedModulePlaceholder extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.resolveTextSecondary(context),
                   ),
+            ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              icon: const Icon(Icons.stars_rounded, size: 20),
+              label: Text(isSw ? 'Fungua Huduma Hii' : 'Unlock This Feature'),
+              style: FilledButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              ),
+              onPressed: () {
+                if (module != null) {
+                  ModuleUpgradeSheet.show(context, module: module!);
+                } else {
+                  context.push(Routes.billing);
+                }
+              },
             ),
           ],
         ),
@@ -752,7 +924,8 @@ class _MoreTab extends ConsumerWidget {
               icon: Icons.point_of_sale_outlined,
               title: loc.navPOS,
               locked: !_isEnabled(WorkspaceModule.pos),
-              onTap: () => _openModule(context, WorkspaceModule.pos, Routes.pos),
+              onTap: () =>
+                  _openModule(context, WorkspaceModule.pos, Routes.pos),
             ),
           if (_isEnabled(WorkspaceModule.crm) || canManageBilling)
             _menuTile(
@@ -799,8 +972,8 @@ class _MoreTab extends ConsumerWidget {
               icon: Icons.account_balance_wallet_outlined,
               title: loc.navExpenses,
               locked: !_isEnabled(WorkspaceModule.finance),
-              onTap: () =>
-                  _openModule(context, WorkspaceModule.finance, Routes.expenses),
+              onTap: () => _openModule(
+                  context, WorkspaceModule.finance, Routes.expenses),
             ),
           if (_isEnabled(WorkspaceModule.reports) || canManageBilling)
             _menuTile(

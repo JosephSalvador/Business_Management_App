@@ -9,7 +9,16 @@ public sealed record CustomerInvoiceLineDto(
     decimal UnitPrice,
     decimal TaxRatePercent,
     decimal LineTotal,
-    decimal TaxAmount);
+    decimal TaxAmount,
+    string UnitOfMeasure = "Pcs",
+    decimal DiscountAmount = 0m);
+
+public sealed record CustomerInvoicePaymentDto(
+    Guid Id,
+    decimal Amount,
+    string? Method,
+    string? Reference,
+    DateTime PaidAtUtc);
 
 public sealed record CustomerInvoiceDto(
     Guid Id,
@@ -31,7 +40,24 @@ public sealed record CustomerInvoiceDto(
     DateTime? PaidAtUtc,
     DateTime? VoidedAtUtc,
     IReadOnlyList<CustomerInvoiceLineDto> Lines,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string DocumentTitle = "INVOICE",
+    string? ReferenceNumber = null,
+    string? PaymentTerms = null,
+    string? CustomerAttention = null,
+    string? CustomerPhone = null,
+    string? CustomerEmail = null,
+    string? CustomerAddress = null,
+    string? CustomerTin = null,
+    decimal DiscountAmount = 0m,
+    string? PaymentInstructions = null,
+    string? AuthorizedSignatoryName = null,
+    string? AuthorizedSignatoryTitle = null,
+    IReadOnlyList<CustomerInvoicePaymentDto>? Payments = null,
+    string? VerificationToken = null,
+    decimal ExchangeRate = 1m,
+    string BaseCurrency = "TZS",
+    decimal BaseTotalAmount = 0m);
 
 public sealed record CustomerInvoiceSummaryDto(
     Guid Id,
@@ -44,4 +70,75 @@ public sealed record CustomerInvoiceSummaryDto(
     decimal TotalAmount,
     decimal AmountPaid,
     decimal BalanceDue,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string DocumentTitle = "INVOICE",
+    string? ReferenceNumber = null,
+    string Currency = "TZS",
+    string? VerificationToken = null,
+    decimal ExchangeRate = 1m,
+    string BaseCurrency = "TZS",
+    decimal BaseTotalAmount = 0m);
+
+public sealed record PublicInvoiceVerificationLineDto(
+    Guid Id,
+    string Description,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal TaxRatePercent,
+    decimal LineTotal,
+    decimal TaxAmount,
+    string UnitOfMeasure,
+    decimal DiscountAmount);
+
+public sealed record PublicInvoiceVerificationTenantDto(
+    string Name,
+    string? TaxId,
+    string? ContactEmail,
+    string? ContactPhone,
+    string? Address,
+    string? LogoBase64,
+    string? BankName,
+    string? BankAccountName,
+    string? BankAccountNumber,
+    string? BankBranchOrSwift,
+    string? MobileMoneyDetails,
+    string? PaymentAccountsJson,
+    string? InvoiceTerms);
+
+public sealed record PublicInvoiceVerificationDto(
+    Guid Id,
+    string Number,
+    string VerificationToken,
+    string DocumentTitle,
+    string? ReferenceNumber,
+    string? PaymentTerms,
+    string? CustomerName,
+    string? CustomerAttention,
+    string? CustomerPhone,
+    string? CustomerEmail,
+    string? CustomerAddress,
+    string? CustomerTin,
+    string Currency,
+    DateTime IssueDate,
+    DateTime? DueDate,
+    CustomerInvoiceStatus Status,
+    decimal Subtotal,
+    decimal DiscountAmount,
+    decimal TaxAmount,
+    decimal TotalAmount,
+    decimal AmountPaid,
+    decimal BalanceDue,
+    string? PaymentInstructions,
+    string? Notes,
+    string? AuthorizedSignatoryName,
+    string? AuthorizedSignatoryTitle,
+    DateTime? PaidAtUtc,
+    IReadOnlyList<PublicInvoiceVerificationLineDto> Lines,
+    IReadOnlyList<CustomerInvoicePaymentDto> Payments,
+    PublicInvoiceVerificationTenantDto Organization,
+    DateTime VerifiedAtUtc,
+    bool IsAuthentic = true,
+    decimal ExchangeRate = 1m,
+    string BaseCurrency = "TZS",
+    decimal BaseTotalAmount = 0m);
+
