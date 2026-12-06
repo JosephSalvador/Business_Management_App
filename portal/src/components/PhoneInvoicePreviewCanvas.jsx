@@ -244,7 +244,7 @@ function HandStampedSignatoryBlock({
         }`}
       >
         {hasStamp ? (
-          <div className={isCenter ? 'h-[108px] w-full' : 'h-[82px] w-full'} />
+          <div className={isCenter ? 'h-[122px] w-full' : 'h-[88px] w-full'} />
         ) : showItalicNameWhenNoImage && signatoryName ? (
           <div className="mt-2 mb-1 min-h-[28px] italic font-bold text-[15px] text-[#1E293B]">
             {signatoryName}
@@ -256,7 +256,7 @@ function HandStampedSignatoryBlock({
         <div
           className={`h-[1px] ${lineClassName} ${
             isCenter
-              ? 'w-48 max-w-full mx-auto'
+              ? 'w-52 max-w-full mx-auto'
               : isRight
               ? 'w-36 ml-auto'
               : 'w-full'
@@ -279,7 +279,7 @@ function HandStampedSignatoryBlock({
           <img
             src={signatureSrc}
             alt="Official Business Stamp"
-            className={`pointer-events-none absolute -top-2 max-h-[118px] max-w-[168px] object-contain opacity-[0.88] mix-blend-multiply ${
+            className={`pointer-events-none absolute -top-2 max-h-[132px] max-w-[184px] object-contain opacity-[0.88] mix-blend-multiply ${
               isCenter
                 ? 'left-1/2'
                 : isRight

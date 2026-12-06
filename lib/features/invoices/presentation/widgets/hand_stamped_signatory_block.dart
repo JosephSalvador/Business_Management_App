@@ -23,8 +23,8 @@ class HandStampedSignatoryBlock extends StatelessWidget {
     this.lineColor = const Color(0xFF334155),
     this.alignment = CrossAxisAlignment.start,
     required this.seed,
-    this.stampHeight = 118.0,
-    this.stampMaxWidth = 168.0,
+    this.stampHeight = 132.0,
+    this.stampMaxWidth = 182.0,
     this.lineWidth,
     this.showItalicNameWhenNoImage = false,
   });
@@ -103,7 +103,7 @@ class HandStampedSignatoryBlock extends StatelessWidget {
                   const SizedBox(height: 36),
                 ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: lineWidth ?? (isCenter ? 200.0 : double.infinity),
+                    maxWidth: lineWidth ?? (isCenter ? 212.0 : double.infinity),
                   ),
                   child: Container(
                     width: double.infinity,

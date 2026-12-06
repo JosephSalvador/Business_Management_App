@@ -971,8 +971,8 @@ class LocalPdfDocumentGenerator {
               lineColor: primaryColor,
               alignCenter: true,
               seed: invoice.displayNumber(),
-              stampHeight: 102,
-              stampMaxWidth: 146,
+              stampHeight: 116,
+              stampMaxWidth: 160,
             ),
           ),
           pw.SizedBox(width: 24),
@@ -1900,8 +1900,8 @@ class LocalPdfDocumentGenerator {
             lineColor: _slate700,
             alignCenter: true,
             seed: invoice.displayNumber(),
-            stampHeight: 102,
-            stampMaxWidth: 146,
+            stampHeight: 116,
+            stampMaxWidth: 160,
           ),
         ),
       ],
@@ -2205,7 +2205,7 @@ class LocalPdfDocumentGenerator {
         ? pw.Alignment.topCenter
         : (alignRight ? pw.Alignment.topRight : pw.Alignment.topLeft);
     final effectiveLineWidth =
-        lineWidth ?? (alignCenter ? 156.0 : double.infinity);
+        lineWidth ?? (alignCenter ? 174.0 : double.infinity);
 
     return pw.Column(
       mainAxisSize: pw.MainAxisSize.min,

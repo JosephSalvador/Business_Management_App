@@ -1473,8 +1473,8 @@ class _InvoiceBrandingSheetState extends ConsumerState<InvoiceBrandingSheet> {
                                     primaryColor: _selectedBrandColor,
                                     alignment: CrossAxisAlignment.center,
                                     seed: 'preview-stamp',
-                                    stampHeight: 112,
-                                    stampMaxWidth: 164,
+                                    stampHeight: 124,
+                                    stampMaxWidth: 176,
                                   )
                                 : SizedBox(
                                     height: 68,

@@ -441,6 +441,10 @@ documentation, migration, permissions, audit, API, offline, and sync are complet
 - [x] Task 2: Larger Logo & Stamp Sizing + Clean Line Clearance — Enlarged company logo slots across Flutter A4 (`invoice_a4_preview_card.dart`), PDF (`local_pdf_document_generator.dart`), and Web (`PhoneInvoicePreviewCanvas.jsx`), increased official stamp height/width (`118x168` screen/web, `102x146` PDF) with improved rule clearance (`stampHeight * 0.94`), and added `resolveSignatoryCaption` upgrading legacy `'Authorized Signatory'` placeholders to `'Authorized Signature & Stamp'`.
 - [x] Task 3: Regression Test & Verification — Added shadowed-paper gradient test in `hand_stamped_visuals_test.dart`, bumped version to `1.0.0+103`, and verified `flutter analyze` (0 errors/warnings) and `flutter test test/features/invoices/` (51/51 passed).
 
+## Implementation Plan — Real-World 41mm Physical Stamp Scale (Build 104)
+- [x] Task 1: Life-Size 41mm Stamp Calibration — Adjusted stamp dimensions across A4 PDF (`116×160 pt` ≈ `40.9×56.4 mm`), Flutter Screen (`132×182 px`), Web Portal (`132×184 px`), Branding Sheet (`124×176 px`), and Verification HTML (`124×176 px`) to match standard 40–42 mm physical rubber stamps while keeping clear rule separation.
+- [x] Task 2: Verification & Version Bump — Bumped version to `1.0.0+104` and verified `flutter analyze` (0 errors/warnings), `flutter test test/features/invoices/` (51/51 passed), and `BusinessOS.API` `dotnet build --warnaserror` (0 warnings, 0 errors).
+
 
 
 
