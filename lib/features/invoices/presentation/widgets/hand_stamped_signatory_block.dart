@@ -48,8 +48,12 @@ class HandStampedSignatoryBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isEnd = alignment == CrossAxisAlignment.end;
+    final isCenter = alignment == CrossAxisAlignment.center;
     final hasStamp = signatureBytes != null && signatureBytes!.isNotEmpty;
     final angle = LogoPickerService.stampRotationRadians(seed);
+    final textAlign = isEnd
+        ? TextAlign.right
+        : (isCenter ? TextAlign.center : TextAlign.left);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -58,7 +62,7 @@ class HandStampedSignatoryBlock extends StatelessWidget {
         if (headerText != null && headerText!.trim().isNotEmpty) ...[
           Text(
             headerText!,
-            textAlign: isEnd ? TextAlign.right : TextAlign.left,
+            textAlign: textAlign,
             style: TextStyle(
               fontSize: headerFontSize,
               fontWeight: FontWeight.w700,
@@ -70,21 +74,23 @@ class HandStampedSignatoryBlock extends StatelessWidget {
         ],
         Stack(
           clipBehavior: Clip.none,
-          alignment: isEnd ? Alignment.topRight : Alignment.topLeft,
+          alignment: isEnd
+              ? Alignment.topRight
+              : (isCenter ? Alignment.topCenter : Alignment.topLeft),
           children: [
             Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: alignment,
               children: [
                 if (hasStamp)
-                  SizedBox(height: stampHeight * 0.72)
+                  SizedBox(height: stampHeight * (isCenter ? 0.86 : 0.72))
                 else if (showItalicNameWhenNoImage &&
                     signatoryName.trim().isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
                       signatoryName,
-                      textAlign: isEnd ? TextAlign.right : TextAlign.left,
+                      textAlign: textAlign,
                       style: const TextStyle(
                         fontSize: 16,
                         fontStyle: FontStyle.italic,
@@ -94,56 +100,73 @@ class HandStampedSignatoryBlock extends StatelessWidget {
                     ),
                   )
                 else
-                  const SizedBox(height: 28),
-                Container(
-                  width: lineWidth ?? double.infinity,
-                  height: 1.0,
-                  color: lineColor,
+                  const SizedBox(height: 36),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: lineWidth ?? (isCenter ? 200.0 : double.infinity),
+                  ),
+                  child: Container(
+                    width: double.infinity,
+                    height: 1.1,
+                    color: lineColor,
+                  ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 6),
                 if (signatoryName.trim().isNotEmpty &&
                     !(showItalicNameWhenNoImage && !hasStamp))
-                  Text(
-                    signatoryName,
-                    textAlign: isEnd ? TextAlign.right : TextAlign.left,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
-                      color: primaryColor,
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 1),
+                    child: Text(
+                      signatoryName,
+                      textAlign: textAlign,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: primaryColor,
+                      ),
                     ),
                   ),
                 Text(
                   footerCaption ?? signatoryTitle,
-                  textAlign: isEnd ? TextAlign.right : TextAlign.left,
+                  textAlign: textAlign,
                   style: const TextStyle(
-                    fontSize: 10,
-                    color: Color(0xFF64748B),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF334155),
                   ),
                 ),
               ],
             ),
             if (hasStamp)
               Positioned(
-                top: -4,
-                left: isEnd ? null : 4,
-                right: isEnd ? 4 : null,
+                top: isCenter ? -2 : -4,
+                left: isEnd ? null : (isCenter ? 0 : 4),
+                right: isEnd ? 4 : (isCenter ? 0 : null),
                 child: IgnorePointer(
-                  child: Transform.rotate(
-                    angle: angle,
-                    alignment: Alignment.center,
-                    child: _MultiplyInkLayer(
-                      opacity: 0.88,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: stampHeight,
-                          maxWidth: stampMaxWidth,
-                        ),
-                        child: Image.memory(
-                          signatureBytes!,
-                          fit: BoxFit.contain,
-                          alignment:
-                              isEnd ? Alignment.centerRight : Alignment.centerLeft,
-                          filterQuality: FilterQuality.high,
+                  child: Align(
+                    alignment: isEnd
+                        ? Alignment.centerRight
+                        : (isCenter ? Alignment.center : Alignment.centerLeft),
+                    child: Transform.rotate(
+                      angle: angle,
+                      alignment: Alignment.center,
+                      child: _MultiplyInkLayer(
+                        opacity: 0.88,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: stampHeight,
+                            maxWidth: stampMaxWidth,
+                          ),
+                          child: Image.memory(
+                            signatureBytes!,
+                            fit: BoxFit.contain,
+                            alignment: isEnd
+                                ? Alignment.centerRight
+                                : (isCenter
+                                    ? Alignment.center
+                                    : Alignment.centerLeft),
+                            filterQuality: FilterQuality.high,
+                          ),
                         ),
                       ),
                     ),
